@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ff643c">
+  <title>2027 元旦快乐！来扭一只好运猫</title>
+  <meta name="description" content="新年第一扭，哪只小猫来报喜？六只好运猫里，藏着一只特别的醒狮橘猫。">
+  <meta property="og:title" content="2027 元旦快乐！来扭一只好运猫">
+  <meta property="og:description" content="接住新年第一份好运，看看今年是哪只小猫罩着你！">
+  <meta property="og:image" content="https://ditto408.github.io/lucky-2027/assets/greeting.jpg">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="./assets/paw.svg" type="image/svg+xml">
+  <link rel="preload" href="./assets/lucky.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="./assets/machine.webp" as="image">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./capsules.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="symbols" aria-hidden="true">
+    <defs>
+      <g id="paw"><ellipse cx="7" cy="15" rx="3.8" ry="5" transform="rotate(-28 7 15)"/><ellipse cx="15" cy="8" rx="4" ry="5.4" transform="rotate(-10 15 8)"/><ellipse cx="25" cy="8" rx="4" ry="5.4" transform="rotate(10 25 8)"/><ellipse cx="33" cy="15" rx="3.8" ry="5" transform="rotate(28 33 15)"/><path d="M20 15c-6 0-13 9-13 14 0 4 3 7 7 6 5-2 7-2 12 0 4 1 7-2 7-6 0-5-7-14-13-14Z"/></g>
+      <g id="book" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round">
+        <path fill="#ed593a" d="M3 8q9-3 17 2 8-5 17-2v25q-9-2-17 2-8-4-17-2Z"/>
+        <path fill="#fff3c5" d="M6 4q8-2 14 3 6-5 14-3v24q-7-1-14 3-7-4-14-3Z"/>
+        <path d="M20 7v23m-10-18 6 1m-6 4 6 1m8-5 6-1m-6 6 6-1" fill="none" stroke-linecap="round"/>
+      </g>
+      <path id="shine" d="M20 0Q22 18 40 20Q22 22 20 40Q18 22 0 20Q18 18 20 0Z"/>
+    </defs>
+  </svg>
+  <main id="stage">
+    <nav aria-label="图鉴与声音">
+      <button class="collection tool" id="collection" aria-label="打开好运猫图鉴">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#book"/></svg>
+        图鉴 <b id="count">0/6</b>
+      </button>
+      <button class="music tool" id="music" aria-label="打开声音" aria-pressed="false">
+        <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 25V10l15-4v16m-15-8 15-4"/>
+          <g stroke="none" fill="currentColor"><ellipse cx="8.8" cy="25" rx="5.55" ry="4.25" transform="rotate(-17 9 25)"/><ellipse cx="23.8" cy="22" rx="5.55" ry="4.25" transform="rotate(-17 24 22)"/></g>
+          <g class="slash"><path d="M5 5l26 26" stroke="#fff4ca" stroke-width="6"/><path d="M5 5l26 26" stroke="#ce291d"/></g>
+        </svg>
+      </button>
+    </nav>
+    <div class="intro">
+      <h1><span class="year"><i></i>2027 元旦快乐<i></i></span>
+        <img class="logo" src="./assets/logotype.webp" alt="好运扭蛋机" width="1296" height="432" fetchpriority="high" draggable="false">
+      </h1>
+      <p class="tagline">新年第一扭，哪只小猫来报喜？</p>
+    </div>
+    <div class="counter">
+      <div class="plinth"></div>
+      <button id="machine" aria-label="转动醒狮橘猫扭蛋机，抽一只好运猫">
+        <img class="toy" src="./assets/machine.webp" width="1086" height="1448" alt="" fetchpriority="high" draggable="false">
+        <canvas id="tank" width="956" height="380" aria-hidden="true"></canvas>
+        <div class="glass"></div>
+        <span class="dial"><span class="crank"><span><svg viewBox="0 0 40 40"><use href="#paw"/></svg></span></span></span>
+        <span class="bulbs"><i></i><i></i><i></i><i></i></span>
+        <svg class="glint g1" viewBox="0 0 40 40"><use href="#shine"/></svg>
+        <svg class="glint g2" viewBox="0 0 40 40"><use href="#shine"/></svg>
+        <svg class="glint g3" viewBox="0 0 40 40"><use href="#shine"/></svg>
+      </button>
+    </div>
+    <div class="actions">
+      <button class="primary" id="spin">
+        <svg class="rotate" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16a14 14 0 0 1 25-4l2 4m0-10v10h-10M33 24a14 14 0 0 1-25 4l-2-4m0 10V24h10"/></svg>
+        <span id="cta">扭一下</span>
+      </button>
+      <p class="caption" id="caption">集齐 6 只好运猫，解锁新年烟花</p>
+    </div>
+  </main>
+  <div id="overlay" hidden>
+    <section id="result" class="ticket" role="dialog" aria-modal="true" aria-labelledby="prize" hidden>
+      <button type="button" class="close" aria-label="回到扭蛋机"></button>
+      <div class="stripe" id="edition"></div>
+      <div id="hero"><div class="aura"></div><span id="cat" class="kitten"></span></div>
+      <h2 id="prize"></h2>
+      <p class="wish" id="verse"></p>
+      <div class="tear"></div>
+      <div class="ticket-foot">
+        <button id="mycats" class="more"><svg viewBox="0 0 40 40"><use href="#book"/></svg><span id="progress"></span></button>
+        <button id="again" class="primary">再扭一次</button>
+      </div>
+    </section>
+    <section id="album" class="ticket" role="dialog" aria-labelledby="albumtitle" aria-modal="true" hidden>
+      <button type="button" class="close" aria-label="回到扭蛋机"></button>
+      <h2 id="albumtitle">好运猫图鉴</h2>
+      <p id="tip"></p>
+      <div id="grid"></div>
+      <button class="primary" id="back">去扭蛋</button>
+    </section>
+  </div>
+  <canvas id="effects" aria-hidden="true"></canvas>
+  <p id="status" role="status" aria-live="polite"></p>
+  <audio preload="none" id="tune" src="./assets/changan.mp3" loop playsinline></audio>
+  <audio preload="none" id="turn" src="./assets/turn.mp3" playsinline></audio>
+  <audio preload="none" id="boom" src="./assets/bloom.mp3" playsinline></audio>
+</body>
+</html>
