@@ -15,14 +15,16 @@
   ];
   const key='lucky-sheep-2027.collection.v1', legacyKey='lucky-cat-2027.collection.v1';
   const myBlessKey='lucky-sheep-2027.my-blessings.v1', ghCacheKey='lucky-sheep-2027.gh-blessings.v1';
+  const pendingBlessKey='lucky-sheep-2027.pending-blessings.v1';
   let saved={};
   try {saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacyKey)||'{}')||{}}catch{}
   const valid=n=>Number.isInteger(n)&&n>=0&&n<6;
   let found=new Set(Array.isArray(saved.found)?saved.found.filter(valid):[]);
   let bag=Array.isArray(saved.bag)?[...new Set(saved.bag.filter(valid))]:[];
-  let myBlessings=[];
+  let myBlessings=[], pendingBlessings=[];
   try{const arr=JSON.parse(localStorage.getItem(myBlessKey)||'[]');if(Array.isArray(arr))myBlessings=arr.filter(s=>typeof s==='string'&&s.trim())}catch{}
-  let ghBlessings=[], ghLoaded=false;
+  try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
+  let ghBlessings=[], ghLoaded=false, ghLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
 
   let music=false, rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, pendingParty=false, resetArmed=false;
   const stage=$('stage'),machine=$('machine'),button=$('spin'),sound=$('music');
@@ -51,9 +53,33 @@
     }catch{}
   }
 
+  function savePendingBlessings(){
+    try{localStorage.setItem(pendingBlessKey,JSON.stringify(pendingBlessings))}catch{}
+  }
+  async function fetchWithTimeout(url,init={},ms=8000){
+    const ac=typeof AbortController!=='undefined'?new AbortController():null;
+    const id=ac?setTimeout(()=>ac.abort(),ms):0;
+    try{return await fetch(url,ac?{...init,signal:ac.signal}:init)}
+    finally{if(id)clearTimeout(id)}
+  }
   function syncBlessingPool(){
     const merged=[...new Set([...myBlessings,...ghBlessings])];
     engine.setBlessings(merged);
+  }
+  async function fetchGitHubPublicBlessings(){
+    const res=await fetchWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
+      headers:{Accept:'application/vnd.github+json'}
+    },8000);
+    if(!res.ok)return null;
+    const data=await res.json();
+    if(!Array.isArray(data))return null;
+    return data
+      .filter(item=>!item.pull_request&&typeof item.title==='string'&&(
+        /^\[祝福\]/.test(item.title.trim())||
+        (Array.isArray(item.labels)&&item.labels.some(l=>l&&l.name===GH_LABEL))
+      ))
+      .map(item=>item.title.trim().replace(/^\[祝福\]\s*/,'').replace(/\s+/g,' ').slice(0,24))
+      .filter(Boolean);
   }
   async function loadGitHubBlessings(force=false){
     try{
@@ -62,33 +88,66 @@
         ghBlessings=cached.items;ghLoaded=true;syncBlessingPool();return;
       }
     }catch{}
-    if(ghLoaded&&!force)return;
-    ghLoaded=true;
+    if((ghLoaded&&!force)||ghLoading)return;
+    ghLoading=true;
     try{
+      let items=null;
       if(BLESSING_API){
-        const res=await fetch(BLESSING_API);
-        if(!res.ok)return;
-        const data=await res.json();
-        if(Array.isArray(data?.items))ghBlessings=data.items;
-      }else{
-        const res=await fetch(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
-          headers:{Accept:'application/vnd.github+json'}
-        });
-        if(!res.ok)return;
-        const data=await res.json();
-        if(!Array.isArray(data))return;
-        ghBlessings=data
-          .filter(item=>!item.pull_request&&typeof item.title==='string'&&(
-            /^\[祝福\]/.test(item.title.trim())||
-            (Array.isArray(item.labels)&&item.labels.some(l=>l&&l.name===GH_LABEL))
-          ))
-          .map(item=>item.title.trim().replace(/^\[祝福\]\s*/,'').replace(/\s+/g,' ').slice(0,24))
-          .filter(Boolean);
+        try{
+          const res=await fetchWithTimeout(BLESSING_API,{},8000);
+          if(res.ok){
+            const data=await res.json();
+            if(Array.isArray(data?.items))items=data.items;
+          }
+        }catch{}
       }
-      try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
+      if(items===null){
+        try{items=await fetchGitHubPublicBlessings()}catch{}
+      }
+      if(Array.isArray(items)){
+        ghBlessings=items;
+        ghLoaded=true;
+        try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
+      }
       syncBlessingPool();
-    }catch{
-      syncBlessingPool();
+    }finally{
+      ghLoading=false;
+    }
+  }
+  async function postBlessingOnce(text){
+    const res=await fetchWithTimeout(BLESSING_API,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({text})
+    },8000);
+    return res;
+  }
+  async function flushPendingBlessings(){
+    if(!BLESSING_API||flushingPending||!pendingBlessings.length||navigator.onLine===false)return;
+    flushingPending=true;
+    try{
+      while(pendingBlessings.length){
+        const text=pendingBlessings[0];
+        try{
+          const res=await postBlessingOnce(text);
+          if(res.ok){
+            pendingBlessings.shift();
+            savePendingBlessings();
+            ghBlessings=[text,...ghBlessings.filter(s=>s!==text)].slice(0,50);
+            try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
+            syncBlessingPool();
+          }else if(res.status>=400&&res.status<500&&res.status!==429){
+            pendingBlessings.shift();
+            savePendingBlessings();
+          }else{
+            break;
+          }
+        }catch{
+          break;
+        }
+      }
+    }finally{
+      flushingPending=false;
     }
   }
   syncBlessingPool();
@@ -239,6 +298,7 @@
   function openParty(){
     buildPartySheep();
     loadGitHubBlessings();
+    flushPendingBlessings();
     engine.stop();
     resetActionButtons();
     disarmReset();
@@ -338,8 +398,14 @@
     saveBtn.disabled=true;saveBtn.textContent='生成中…';
     try{
       if(document.fonts?.ready)await document.fonts.ready;
-      if(!spriteImg.complete){
-        await new Promise((res,rej)=>{spriteImg.onload=res;spriteImg.onerror=rej});
+      if(!spriteImg.complete||!spriteImg.naturalWidth){
+        await new Promise((res,rej)=>{
+          const done=ok=>{clearTimeout(t);ok?res():rej(new Error('sprite load failed'))};
+          const t=setTimeout(()=>done(false),8000);
+          spriteImg.addEventListener('load',()=>done(true),{once:true});
+          spriteImg.addEventListener('error',()=>done(false),{once:true});
+          if(spriteImg.complete&&!spriteImg.naturalWidth)spriteImg.src='./assets/cats.webp';
+        });
       }
       const id=currentId,secret=id===5;
       const [name,,title,lines]=cards[id];
@@ -461,7 +527,7 @@
   async function submitBlessing(e){
     e?.preventDefault();
     if(!blessInput)return;
-    const text=blessInput.value.trim().replace(/\s+/g,' ').slice(0,20);
+    const text=blessInput.value.replace(/[\u0000-\u001F\u007F]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
     if(!text){blessInput.focus();return}
     myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);
     try{localStorage.setItem(myBlessKey,JSON.stringify(myBlessings))}catch{}
@@ -469,19 +535,27 @@
     playBoom(.88);
     engine.burstBlessing(text);
     blessInput.value='';
+    const now=Date.now();
+    if(lastSubmit.text===text&&now-lastSubmit.ts<3000)return;
+    lastSubmit={text,ts:now};
     if(BLESSING_API){
-      try{
-        const res=await fetch(BLESSING_API,{
-          method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({text})
-        });
-        if(res.ok){
-          ghBlessings=[text,...ghBlessings.filter(s=>s!==text)].slice(0,50);
-          try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
-          syncBlessingPool();
-        }
-      }catch{}
+      let ok=false, retryable=true;
+      for(let attempt=0;attempt<2;attempt++){
+        try{
+          const res=await postBlessingOnce(text);
+          if(res.ok){ok=true;break}
+          if(res.status>=400&&res.status<500&&res.status!==429){retryable=false;break}
+        }catch{}
+        if(attempt===0)await new Promise(r=>setTimeout(r,900));
+      }
+      if(ok){
+        ghBlessings=[text,...ghBlessings.filter(s=>s!==text)].slice(0,50);
+        try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
+        syncBlessingPool();
+      }else if(retryable&&!pendingBlessings.includes(text)){
+        pendingBlessings=[...pendingBlessings,text].slice(-10);
+        savePendingBlessings();
+      }
     }
   }
 
@@ -578,7 +652,9 @@
     if(e.shiftKey && document.activeElement===a){e.preventDefault();z.focus()}
     else if(!e.shiftKey && document.activeElement===z){e.preventDefault();a.focus()}
   });
+  window.addEventListener('online',()=>{flushPendingBlessings();loadGitHubBlessings(true)});
   update();
   // Silently pre-fetch GitHub blessings in background so they're ready when #party opens.
   loadGitHubBlessings();
+  flushPendingBlessings();
 })();
