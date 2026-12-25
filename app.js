@@ -4,7 +4,7 @@
   const GH_REPO='Ditto408/lucky-2027';
   const GH_LABEL='blessing';
   // 填入免登录持久化接口地址（如免费 Cloudflare Worker），游客无需登录 GitHub 即可直接写入
-  const BLESSING_API='';
+  const BLESSING_API='https://lucky-2027-blessing.481916424.workers.dev/';
   const cards=[
     ['暴富咩','财运','钱包吃撑了','愿你今年数钱数到手酸，\n花钱不用再做阅读理解。'],
     ['好眠咩','好梦','被窝批准了','愿你闹钟响前自然醒，\n醒来发现今天还放假。'],
