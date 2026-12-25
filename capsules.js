@@ -29,7 +29,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
 
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    if(w>0&&h>0){
+    if(w>0&&h>0&&(w!==width||h!==height)){
       width=w;height=h;
       const maxDpr=Math.min(w,h)<520?1.6:2;
       scale=Math.min(devicePixelRatio||1,maxDpr,Math.sqrt(2200000/Math.max(1,width*height)));
@@ -38,7 +38,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
     if(skyCanvas&&skyCtx){
       const sw=skyCanvas.clientWidth||innerWidth,sh=skyCanvas.clientHeight||innerHeight;
-      if(sw>0&&sh>0){
+      if(sw>0&&sh>0&&(sw!==skyWidth||sh!==skyHeight)){
         skyWidth=sw;skyHeight=sh;
         const skyDpr=Math.min(sw,sh)<520?1.5:2;
         skyScale=Math.min(devicePixelRatio||1,skyDpr,Math.sqrt(2200000/Math.max(1,skyWidth*skyHeight)));
@@ -178,45 +178,94 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
 
   function spin(index,onDrop,done){
     if(motion.matches){onDrop();done();return}
-    let shake2=false,clicked=false,bank=0;
+    let shake2=false,shake3=false,clicked=false,bank=0;
     machineRect=machine.getBoundingClientRect();
     machine.classList.add('spinning');
-    shake(1.12);
-    const popSparks=Array.from({length:index===5?18:12},(_,i)=>({
-      a:tau*i/(index===5?18:12)+rand(-.15,.15),
-      dist:rand(1.1,2.2),
-      size:rand(4,index===5?9:7),
+    shake(1.38);
+    const spinBurst=Array.from({length:16},(_,i)=>({
+      a:tau*i/16+rand(-.14,.14),
+      dist:rand(.42,.86),
+      size:rand(4.5,9),
+      speed:rand(.75,1.25),
+      color:i%2?'#ffe66b':flakes[i%flakes.length]
+    }));
+    const popCount=index===5?32:24;
+    const popSparks=Array.from({length:popCount},(_,i)=>({
+      a:tau*i/popCount+rand(-.12,.12),
+      dist:rand(1.15,2.55),
+      size:rand(5,index===5?11:8.5),
       color:index===5?(i%2?'#ffe666':'#ff5a36'):flakes[i%flakes.length]
     }));
     animate(1680,(s,dt)=>{
-      if(!shake2&&s>.44){shake(.82);shake2=true}
+      if(!shake2&&s>.34){shake(1.08);shake2=true}
+      if(!shake3&&s>.66){shake(.72);shake3=true}
       bank+=dt;
       while(bank>=1/120){advance(1/120);bank-=1/120}
       drawTank();
-      crank.style.transform='rotate('+(-35+720*(1-(1-unit(s/.99))**2.2))+'deg)';
-      if(s<.72)return;
+      crank.style.transform='rotate('+(-35+720*(1-(1-unit(s/.96))**2.2))+'deg)';
       const m=machineRect;
+      const mx=m.left+m.width*.5, my=m.top+m.height*.52;
+      const dialX=m.left+m.width*.65, dialY=m.top+m.height*.82;
+      // Immediate tactile visual burst from t=0 so mobile taps feel snappy and exciting.
+      if(s<.86){
+        const p=unit(s/.86), ringR=m.width*(.22+p*.52);
+        ctx.save();
+        ctx.globalAlpha=(1-p)*.65;
+        ctx.strokeStyle='#ffe87a';
+        ctx.lineWidth=Math.max(2,5*(1-p));
+        ctx.beginPath();ctx.arc(mx,my,ringR,0,tau);ctx.stroke();
+        ctx.globalAlpha=Math.sin(p*Math.PI)*.9;
+        for(const sp of spinBurst){
+          const d=m.width*sp.dist*Math.pow(p,.68)*sp.speed;
+          const sx=mx+Math.cos(sp.a+s*2.2)*d;
+          const sy=my+Math.sin(sp.a+s*2.2)*d;
+          ctx.fillStyle=sp.color;
+          star(ctx,sx,sy,sp.size*(1-p*.55));
+        }
+        // Glowing crank flash on turn.
+        const cg=ctx.createRadialGradient(dialX,dialY,0,dialX,dialY,m.width*.2);
+        cg.addColorStop(0,'rgba(255,244,170,.72)');
+        cg.addColorStop(1,'rgba(255,190,45,0)');
+        ctx.globalAlpha=Math.sin(p*Math.PI)*.85;
+        ctx.fillStyle=cg;ctx.beginPath();ctx.arc(dialX,dialY,m.width*.2,0,tau);ctx.fill();
+        ctx.restore();
+      }
       const r0=m.width*.085, slot=m.left+m.width*.346, base=m.top+m.height*.91;
+      if(s>.58&&s<1.12){
+        const sp=unit((s-.58)/.54);
+        const sg=ctx.createRadialGradient(slot,base-r0,0,slot,base-r0,r0*2.6);
+        sg.addColorStop(0,'rgba(255,244,170,.85)');
+        sg.addColorStop(1,'rgba(255,180,40,0)');
+        ctx.save();
+        ctx.globalAlpha=Math.sin(sp*Math.PI)*.9;
+        ctx.fillStyle=sg;ctx.beginPath();ctx.arc(slot,base-r0,r0*2.6,0,tau);ctx.fill();
+        ctx.restore();
+      }
+      if(s<.72)return;
       const v=unit((s-.72)/.32);
       if(v===1&&!clicked){clicked=true;onDrop()}
       const u=unit((s-1.04)/.44),lift=u*u*(3-2*u);
-      const r=mix(r0,Math.min(width*.191,height*.138),lift);
+      const targetR=width<520?Math.min(width*.25,height*.165):Math.min(width*.191,height*.138);
+      const r=mix(r0,targetR,lift);
       const x=mix(slot,width/2,lift);
-      const y=mix(base-r0-m.height*.183*(1-v*v),height*.46,lift)-Math.sin(u*Math.PI)*height*.105;
+      const y=mix(base-r0-m.height*.183*(1-v*v),height*.45,lift)-Math.sin(u*Math.PI)*height*.115;
       const gap=unit((s-1.42)/.24);
       if(v<1){
         ctx.save();ctx.beginPath();ctx.rect(slot-r0*1.23,m.top+m.height*.775,r0*2.46,m.height*.139);ctx.clip();
       }
       if(gap>0){
-        const flashR=r*(1.2+gap*2.6);
+        const flashR=r*(1.35+gap*3.1);
         const fg=ctx.createRadialGradient(x,y,0,x,y,flashR);
-        fg.addColorStop(0,index===5?'rgba(255,244,170,.95)':'rgba(255,250,210,.88)');
-        fg.addColorStop(.45,index===5?'rgba(255,190,45,.52)':'rgba(255,214,102,.38)');
+        fg.addColorStop(0,index===5?'rgba(255,244,170,.98)':'rgba(255,250,210,.94)');
+        fg.addColorStop(.45,index===5?'rgba(255,190,45,.62)':'rgba(255,214,102,.48)');
         fg.addColorStop(1,'rgba(255,180,40,0)');
         ctx.save();
         ctx.globalAlpha=Math.sin(gap*Math.PI);
         ctx.fillStyle=fg;
         ctx.beginPath();ctx.arc(x,y,flashR,0,tau);ctx.fill();
+        ctx.strokeStyle=index===5?'#ffe252':'#fff3a8';
+        ctx.lineWidth=Math.max(2,7*(1-gap));
+        ctx.beginPath();ctx.arc(x,y,r*(1+gap*2.2),0,tau);ctx.stroke();
         ctx.restore();
       }
       ctx.globalAlpha=1-gap**3;
@@ -225,12 +274,12 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       if(gap>0){
         const ease=1-(1-gap)**2;
         ctx.save();
-        ctx.globalAlpha=1-gap*.92;
+        ctx.globalAlpha=1-gap*.9;
         for(const sp of popSparks){
           const px=x+Math.cos(sp.a)*r*sp.dist*ease;
           const py=y+Math.sin(sp.a)*r*sp.dist*ease;
           ctx.fillStyle=sp.color;
-          star(ctx,px,py,sp.size*(1-gap*.45));
+          star(ctx,px,py,sp.size*(1-gap*.4));
         }
         ctx.restore();
       }

@@ -586,8 +586,14 @@
     syncBlessingPool();
     haptic(15);
     playBoom(.88);
-    engine.burstBlessing(text);
+    const keyboardOpen=matchMedia('(max-width:520px)').matches&&document.activeElement===blessInput;
     blessInput.value='';
+    if(keyboardOpen){
+      blessInput.blur();
+      setTimeout(()=>engine.burstBlessing(text),180);
+    }else{
+      engine.burstBlessing(text);
+    }
     if(!canPublishOnline(text))return;
     const now=Date.now();
     if(lastSubmit.text===text&&now-lastSubmit.ts<3000)return;
@@ -616,6 +622,7 @@
   function spin(){
     if(rolling||!sheet.hidden||!party.hidden)return;
     rolling=true;
+    stage.classList.add('spinning');
     const id=draw();
     button.disabled=machine.disabled=collection.disabled=true;
     button.setAttribute('aria-busy','true');
@@ -630,6 +637,7 @@
       try{localStorage.setItem(key,JSON.stringify({found:[...found],bag,unlockedParty}))}catch{}
       update();
       rolling=false;
+      stage.classList.remove('spinning');
       button.disabled=machine.disabled=collection.disabled=false;
       button.removeAttribute('aria-busy');
       machine.removeAttribute('aria-busy');
@@ -692,10 +700,7 @@
     clearTimeout(blurTimer);
     blurTimer=setTimeout(()=>party?.classList.remove('typing'),140);
   });
-  blessForm?.addEventListener('submit',e=>{
-    submitBlessing(e);
-    blessInput?.blur();
-  });
+  blessForm?.addEventListener('submit',submitBlessing);
   $('party-close')?.addEventListener('click',closeParty);
   party?.addEventListener('click',e=>{
     if(!e.target.closest('button,input,form,a')){
