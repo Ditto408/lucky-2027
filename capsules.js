@@ -627,8 +627,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   function drawBlessingText(bl,p,mobSky){
     const blessFontSize=clamp(Math.round(Math.min(skyWidth,skyHeight)*(mobSky?.068:.046)),23,40);
     const maxTextW=Math.max(180,skyWidth-28);
-    const pop=bl.age<.22?(0.6+0.48*Math.sin((bl.age/.22)*Math.PI*.62)):1.03-(p-.1)*.04;
     const alpha=bl.age<.16?bl.age/.16:unit((1-p)*3.8);
+    if(alpha<=.01)return;
+    const pop=bl.age<.22?(0.6+0.48*Math.sin((bl.age/.22)*Math.PI*.62)):1.03-(p-.1)*.04;
     const lift=p*(mobSky?28:34);
     const liveBand=bl.slot==='top'?cachedTopBand:bl.slot==='bottom'?cachedBotBand:bl.band;
     const band=liveBand||bl.band;
@@ -715,13 +716,14 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
 
     // 1. Far layer: twinkling stardust & rising wish-character sky lanterns
+    skyCtx.save();skyCtx.fillStyle='#ffeeb0';
     for(const d of skyDust){
       d.y+=d.vy*dt;
       if(d.y<-10){d.y=skyHeight+10;d.x=rand(.03,.97)*skyWidth}
-      const a=.22+.58*(.5+.5*Math.sin(skyTime*d.speed+d.phase));
-      skyCtx.save();skyCtx.globalAlpha=a;skyCtx.fillStyle='#ffeeb0';
-      star(skyCtx,d.x,d.y,d.r);skyCtx.restore();
+      skyCtx.globalAlpha=.22+.58*(.5+.5*Math.sin(skyTime*d.speed+d.phase));
+      star(skyCtx,d.x,d.y,d.r);
     }
+    skyCtx.restore();
     for(let i=skyLanterns.length-1;i>=0;i--){
       const l=skyLanterns[i];
       l.y+=l.vy*dt;

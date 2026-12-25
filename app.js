@@ -328,7 +328,13 @@
     sound.setAttribute('aria-pressed',String(music));sound.setAttribute('aria-label',music?'关闭声音':'打开声音');
     if(!music){silence();return}
     play($('tune'),.44,false);
-    for(const a of audios.slice(1)){if(a.readyState===0){a.preload='auto';a.load()}}
+    for(const a of audios.slice(1)){
+      if(a.readyState===0){a.preload='auto';a.load()}
+      if(!a._unlocked){
+        a._unlocked=true;
+        try{a.muted=true;a.play()?.then(()=>{a.pause();if(a.readyState>0)a.currentTime=0;a.muted=false}).catch(()=>{a.muted=false;a._unlocked=false})}catch{a.muted=false;a._unlocked=false}
+      }
+    }
   }
   sound.onclick=()=>toggle(!music);
   window.addEventListener('pagehide',silence);
@@ -346,6 +352,7 @@
     panel.querySelector('.close').focus({preventScroll:true});
   }
   function close(skipParty){
+    if(posterModal&&!posterModal.hidden){posterModal.hidden=true;posterImg?.removeAttribute('src');sheet?.removeAttribute('inert')}
     engine.stop();
     resetActionButtons();
     disarmReset();
@@ -361,6 +368,7 @@
   }
   function openParty(){
     clearTimeout(burstTimer);
+    if(posterModal&&!posterModal.hidden){posterModal.hidden=true;posterImg?.removeAttribute('src');sheet?.removeAttribute('inert')}
     buildPartySheep();
     loadGitHubBlessings();
     flushPendingBlessings();
@@ -522,6 +530,10 @@
       c.lineWidth=10;c.strokeStyle=secret?'#d94e25':theme?theme.out:'#d52014';c.stroke();
       roundRectPath(c,cx+12,cy+12,cw-24,ch-24,38);
       c.lineWidth=4;c.strokeStyle=theme?theme.inner:'#f9a647';c.stroke();
+      c.fillStyle=secret?'#ffe066':'#fff7c8';
+      [[cx+44,cy+44,12],[cx+cw-44,cy+44,12],[cx+44,cy+ch-44,10],[cx+cw-44,cy+ch-44,10]].forEach(([sx,sy,sr])=>{
+        c.beginPath();c.moveTo(sx,sy-sr);c.quadraticCurveTo(sx,sy,sx+sr,sy);c.quadraticCurveTo(sx,sy,sx,sy+sr);c.quadraticCurveTo(sx,sy,sx-sr,sy);c.quadraticCurveTo(sx,sy,sx,sy-sr);c.fill();
+      });
 
       const badgeText='2027 元旦快乐 · '+(secret?'隐藏款 '+name:name);
       c.font='700 30px system-ui,"PingFang SC","Microsoft YaHei",sans-serif';
