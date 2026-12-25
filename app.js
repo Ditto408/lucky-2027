@@ -379,6 +379,7 @@
     if(!posterModal)return;
     posterModal.hidden=true;
     if(posterImg)posterImg.removeAttribute('src');
+    sheet?.removeAttribute('inert');
     saveBtn?.focus({preventScroll:true});
   }
   function fireworks(big) {
@@ -556,6 +557,7 @@
       if(isMobileWechat&&posterModal&&posterImg){
         posterImg.src=cv.toDataURL('image/png');
         posterModal.hidden=false;
+        sheet?.setAttribute('inert','');
         $('poster-close')?.focus({preventScroll:true});
         saveBtn.textContent='保存签图';
       }else{
@@ -721,6 +723,7 @@
   document.addEventListener('keydown',e=>{
     if(posterModal&&!posterModal.hidden){
       if(e.key==='Escape')closePoster();
+      else if(e.key==='Tab'){e.preventDefault();$('poster-close')?.focus({preventScroll:true})}
       return;
     }
     const activePanel=!party.hidden?party:(!sheet.hidden?(result.hidden?album:result):null);

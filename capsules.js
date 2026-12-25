@@ -390,6 +390,8 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   function spawnBlessing(x,y,color,customText,featured=false){
     const text=customText||(blessingPool.length?blessingPool[blessIdx++%blessingPool.length]:'');
     if(!text)return;
+    if(featured)skyBlessings=skyBlessings.filter(b=>b.text!==text);
+    else if(skyBlessings.some(b=>b.text===text))return;
     if(skyBlessings.length>=6)skyBlessings.shift();
     const padX=Math.min(140,skyWidth*.22);
     const bx=clamp(x,padX,skyWidth-padX);
@@ -551,7 +553,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
   }
   function burstAt(x,y){
-    if(!skyCanvas)return;
+    if(!skyCanvas||motion.matches)return;
     ensureSkySize();
     if(!skyActive){startSky()}
     spawnSkyBurst(x,y,true,null,true);
@@ -727,6 +729,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     if(!skyCanvas)return;
     ensureSkySize();
     skyCanvas.classList.add('on');
+    if(motion.matches){skyActive=false;return}
     skyActive=true;skyRockets=[];skyBursts=[];skySparks=[];skyBlessings=[];skyTime=0;fountainLeft=0;
     initSkyAmbience();
     skyLast=performance.now();skyNext=skyLast+900;
@@ -735,12 +738,12 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     skyFrameId=requestAnimationFrame(tickSky);
   }
   function burstSky(){
-    if(!skyCanvas)return;
+    if(!skyCanvas||motion.matches)return;
     if(!skyActive){startSky();return}
     launchSalvo(12,true);
   }
   function burstBlessing(text){
-    if(!skyCanvas)return;
+    if(!skyCanvas||motion.matches)return;
     ensureSkySize();
     if(!skyActive){startSky()}
     const clean=String(text||'').trim().slice(0,24);
