@@ -39,6 +39,9 @@
   spriteImg.src='./assets/cats.webp';
   spriteImg.decode?.().catch(()=>{});
 
+  function haptic(pattern){
+    if(!document.hidden&&navigator.vibrate)try{navigator.vibrate(pattern)}catch{}
+  }
   // 4-channel fireworks audio pool so rapid sky clicks & blessing launches overlap cleanly.
   const boomPool=Array.from({length:4},()=>new Audio('./assets/bloom.mp3'));
   boomPool.forEach(a=>{a.preload='none';a.playsInline=true});
@@ -558,6 +561,7 @@
     myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);
     try{localStorage.setItem(myBlessKey,JSON.stringify(myBlessings))}catch{}
     syncBlessingPool();
+    haptic(15);
     playBoom(.88);
     engine.burstBlessing(text);
     blessInput.value='';
@@ -594,8 +598,9 @@
     button.setAttribute('aria-busy','true');
     machine.setAttribute('aria-busy','true');
     $('cta').textContent='转运中';
+    haptic(18);
     play($('turn'),.86,true);
-    engine.spin(id,()=>{$('cta').textContent='出货啦'},()=>{
+    engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
       try{localStorage.setItem(key,JSON.stringify({found:[...found],bag}))}catch{}
@@ -635,21 +640,27 @@
     if(!blessForm)return;
     if(blessForm.hidden){
       blessForm.hidden=false;
+      haptic(12);
       playBoom(.78);
       engine.burstSky();
-      setTimeout(()=>blessInput?.focus(),60);
+      setTimeout(()=>{blessInput?.focus({preventScroll:true});blessForm.scrollIntoView({block:'nearest',behavior:'smooth'})},60);
     }else if(blessInput&&blessInput.value.trim()){
       submitBlessing();
     }else{
+      haptic(12);
       playBoom(.78);
       engine.burstSky();
-      blessInput?.focus();
+      blessInput?.focus({preventScroll:true});
     }
+  });
+  blessInput?.addEventListener('focus',()=>{
+    setTimeout(()=>blessForm?.scrollIntoView({block:'nearest',behavior:'smooth'}),260);
   });
   blessForm?.addEventListener('submit',submitBlessing);
   $('party-close')?.addEventListener('click',closeParty);
   party?.addEventListener('click',e=>{
-    if(e.target===party){
+    if(!e.target.closest('button,input,form,a')){
+      haptic(10);
       playBoom(.68);
       engine.burstAt(e.clientX,e.clientY);
     }
