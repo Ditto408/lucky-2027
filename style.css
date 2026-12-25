@@ -187,7 +187,8 @@ h1{line-height:1}
 #tip{font-size:clamp(14px,1.93vh,19px);margin-top:1vh}
 #grid{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(8px,1.52vh,16px) 3%;margin:2.3vh 0 3vh}
 .slot{display:flex;flex-direction:column;gap:6px;font-size:clamp(14px,1.83vh,18px);font-weight:700;letter-spacing:.03em}
-.slot .pod{position:relative;width:100%;aspect-ratio:1;display:grid;place-items:center;background:#ffd983;border-radius:23%;box-shadow:inset 0 4px 7px #df7e2447;transition:transform .2s}
+.slot .pod{position:relative;width:100%;aspect-ratio:1;display:grid;place-items:center;background:#ffd983;border-radius:23%;box-shadow:inset 0 4px 7px #df7e2447;transition:transform .16s}
+.slot:not(:disabled):active .pod{transform:scale(.94)}
 @media(hover:hover){.slot:not(:disabled):hover .pod{transform:translateY(-3px)}}
 .slot .kitten{width:91%}
 .slot:disabled .kitten{opacity:.53;filter:brightness(0) saturate(100%) invert(39%) sepia(80%) saturate(550%) hue-rotate(344deg)}
@@ -196,55 +197,76 @@ h1{line-height:1}
 #status{position:fixed;bottom:max(3vh,calc(var(--bottom) + 10px));left:50%;transform:translateX(-50%);max-width:calc(100vw - 28px);color:#fff4cc;background:#740e12ed;border-radius:20px;z-index:100;padding:8px 16px;font-size:14px;line-height:1.35;pointer-events:none;text-align:center;white-space:normal}
 #status:empty{display:none}
 @media (max-aspect-ratio: 11/10){
- :root{--toy:min(96vw,43vh);--left:50%}
+ :root{--toy:min(92vw,42dvh);--left:50%}
  #stage:before{background-image:url(./assets/mobile.webp);background-position:center top}
- nav{padding-top:calc(var(--top) + 1.7vh)}
- .collection{padding:0 9px;gap:.26em}
- .tool{height:clamp(44px,5.9vh,56px)}
- .intro{width:min(81vw,36vh);top:calc(3.35% + var(--top)*.65);bottom:auto}
- .intro h1{font-size:3.55vh}
- .year{font-size:clamp(17px,min(5vw,2.7vh),33px);line-height:1.1;transform:none;text-shadow:0 1px #8a1812,0 2px 3px #a6400b;color:#fff7d1;vertical-align:top}
+ nav{padding-top:calc(var(--top) + clamp(10px,1.6dvh,18px))}
+ .collection{padding:0 10px;gap:.26em}
+ .tool{height:clamp(42px,5.6dvh,54px)}
+ .intro{width:min(78vw,35dvh);top:calc(var(--top) + clamp(54px,7.4dvh,72px));bottom:auto}
+ .intro h1{font-size:3.4dvh}
+ .year{font-size:clamp(16px,min(4.6vw,2.5dvh),30px);line-height:1.1;transform:none;text-shadow:0 1px #8a1812,0 2px 3px #a6400b;color:#fff7d1;vertical-align:top}
  .year i{display:none}
- .logo{margin-top:1.1vh}
- .tagline{display:block;font-size:clamp(15px,4.2vw,20px);color:#fff5d3;text-shadow:0 1px 3px #781008;margin-top:1vh}
- .counter{left:50%;bottom:calc(18.6% + var(--bottom)*.36)}
- .actions{top:auto;bottom:calc(2.55% + var(--bottom)*.67)}
- .primary{--h:clamp(46px,7.75vh,88px);font-size:clamp(22px,3.65vh,42px);min-width:calc(var(--h)*3.68)}
- .caption{color:#fff5d3;text-shadow:0 1px 3px #781008;font-size:clamp(14px,1.86vh,20px);margin-top:2.4vh}
+ .logo{margin-top:.8dvh}
+ .tagline{display:inline-block;padding:3px 14px;border-radius:999px;background:rgba(122,16,10,.34);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);font-size:clamp(13px,3.7vw,18px);letter-spacing:.08em;line-height:1.45;color:#fff7da;text-shadow:0 1px 2px #6b0d06;margin-top:.9dvh}
+ .counter{left:50%;bottom:calc(18.5% + var(--bottom)*.36)}
+ .actions{top:auto;bottom:calc(2.4% + var(--bottom)*.68);width:min(92vw,360px)}
+ .primary{--h:clamp(48px,7.2dvh,80px);font-size:clamp(22px,3.3dvh,38px);min-width:min(82vw,calc(var(--h)*3.5))}
+ .caption{display:inline-block;padding:3px 14px;border-radius:999px;background:rgba(122,16,10,.32);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#fff7da;text-shadow:0 1px 2px #6b0d06;font-size:clamp(13px,3.5vw,16px);line-height:1.45;margin-top:1.8dvh}
 }
 @media(max-aspect-ratio: 11/10) and (min-aspect-ratio: 3/5){
- :root{--toy:43.9vh}
- .intro{width:37.5vh;top:calc(3.4% + var(--top)*.65)}
- .counter{bottom:calc(18.65% + var(--bottom)*.36)}
+ :root{--toy:min(88vw,42.5dvh)}
+ .intro{width:min(76vw,35.5dvh);top:calc(var(--top) + clamp(52px,7.2dvh,68px))}
+ .counter{bottom:calc(18.5% + var(--bottom)*.36)}
 }
 @media(max-aspect-ratio: 2/5) {
  .counter{bottom:calc(21% + var(--bottom)*.36)}
- .intro{top:calc(6.5% + var(--top)*.65)}
- .year{font-size:18px}
+ .intro{top:calc(var(--top) + clamp(68px,9dvh,88px))}
+ .year{font-size:17px}
  .actions{bottom:calc(4% + var(--bottom)*.67)}
 }
 @media(max-width:520px) {
- .collection{font-size:14px;gap:.22em;padding:0 8px}
- .collection svg{height:1.32em}
+ .collection{font-size:14px;gap:.22em;padding:0 10px}
+ .collection svg{height:1.3em}
  nav{padding-inline:12px}
- .intro .year{font-size:clamp(16px,4.6vw,21px)}
- .intro{top:calc(3.6% + var(--top)*.62)}
- .party-sheep{gap:12px 6px;max-width:290px;margin:14px auto 6px}
- .party-sheep .kitten{width:clamp(58px,16vw,74px);height:clamp(58px,16vw,74px)}
- .party-name{font-size:13px}
- .party-card h2{margin-top:12px;font-size:clamp(28px,4.5vh,40px)}
+ .intro .year{font-size:clamp(15px,4.3vw,20px)}
+ .ticket{width:min(92vw,420px);min-width:0;padding:18px 15px 18px;border-radius:26px;box-shadow:inset 0 0 0 2px #f9a647,0 0 0 4px #d52014,0 8px 0 4px #9d1e13,0 14px 28px #5b140d87}
+ .ticket .close{width:40px;height:40px;right:6px;top:6px}
+ .stripe{font-size:clamp(13px,3.5vw,16px);padding:5px 14px}
+ #hero{height:clamp(124px,22dvh,196px);margin:6px auto 8px}
+ .ticket h2{font-size:clamp(28px,4.3dvh,42px)}
+ .wish,#tip{font-size:clamp(15px,4vw,18px);line-height:1.62;margin-top:10px}
+ .tear{margin:14px -4% 12px}
+ .ticket-foot{gap:10px}
+ .ticket .primary{--h:46px;font-size:20px;min-width:0;padding:0 22px;flex:1;max-width:196px}
+ .more{font-size:14px;padding:6px 4px;white-space:nowrap}
+ .result-actions{gap:8px;margin-top:12px}
+ .copy{min-height:42px;font-size:14px}
+ #album{width:min(93vw,430px);padding:18px 14px 18px}
+ #album h2{font-size:clamp(26px,4dvh,36px)}
+ #grid{gap:10px 8px;margin:14px 0 18px}
+ .slot{gap:4px;font-size:13px}
+ .party-card{width:min(94vw,400px)}
+ .party-badge{font-size:12px;padding:4px 14px}
+ .party-sheep{gap:10px 6px;max-width:280px;margin:14px auto 6px}
+ .party-sheep .kitten{width:clamp(56px,15.5vw,72px);height:clamp(56px,15.5vw,72px)}
+ .party-name{font-size:12.5px}
+ .party-card h2{margin-top:10px;font-size:clamp(27px,4.3dvh,38px);line-height:1.2}
  .party-sub{margin-top:6px;font-size:14px}
  .bless-form{margin-top:12px}
- .party-buttons{gap:10px;margin-top:14px}
- .party-buttons .primary{--h:clamp(50px,6.8vh,62px);font-size:clamp(20px,3vh,28px)}
- .ticket{border-radius:26px}
+ .party-buttons{gap:8px;margin-top:14px}
+ .party-buttons .primary{--h:clamp(48px,6.4dvh,58px);font-size:clamp(20px,2.8dvh,26px);min-width:min(82vw,260px)}
+ .party-ghost{font-size:14px;padding:8px 18px}
 }
-@media(max-width:370px){.collection svg{display:none}.intro .year{font-size:16px}}
-@media(max-height:690px) and (orientation:portrait){
- .intro{width:35vh}
- .counter{bottom:calc(19.2% + var(--bottom)*.36)}
- .caption{margin-top:2.6vh}
+@media(max-width:370px){.collection svg{display:none}.intro .year{font-size:15px}.ticket{padding:15px 12px 16px}.ticket .primary{font-size:18px;padding:0 16px}}
+@media(max-height:700px) and (orientation:portrait){
+ :root{--toy:min(82vw,39dvh)}
+ .intro{width:min(70vw,31dvh);top:calc(var(--top) + 48px)}
+ .counter{bottom:calc(18.8% + var(--bottom)*.36)}
+ .caption{margin-top:1.4dvh}
  .actions{bottom:calc(2% + var(--bottom)*.47)}
+ #hero{height:clamp(112px,19dvh,156px)}
+ .party-sheep .kitten{width:54px;height:54px}
+ .party-card h2{font-size:26px}
 }
 @media(max-height:590px) and (orientation:landscape) {
  .intro{bottom:46%;width:min(40vw,65vh)}
@@ -269,6 +291,17 @@ h1{line-height:1}
  #grid{grid-template-columns:repeat(6,1fr);gap:1%}
  #album{width:90vw;padding-top:15px}
  #tip{margin:0}
+ .party-card{width:min(92vw,680px);display:grid;grid-template-columns:44% 56%;column-gap:16px;align-items:center;text-align:center}
+ .party-badge,.party-sheep{grid-column:1}
+ .party-sheep{margin:8px auto 0;gap:8px 4px;max-width:240px}
+ .party-sheep .kitten{width:54px;height:54px}
+ .party-name{font-size:12px}
+ .party-card h2,.party-sub,.bless-form,.party-buttons{grid-column:2}
+ .party-card h2{margin-top:0;font-size:28px;line-height:1.15}
+ .party-sub{margin-top:4px;font-size:13px}
+ .bless-form{margin-top:8px;width:100%}
+ .party-buttons{margin-top:10px;gap:6px;flex-direction:row;justify-content:center}
+ .party-buttons .primary{--h:42px;font-size:18px;min-width:150px}
 }
 @media(max-height:390px) and (orientation:landscape){
  .year i,.collection svg{display:none}
