@@ -3,6 +3,8 @@
   const $=id=>document.getElementById(id);
   const GH_REPO='Ditto408/lucky-2027';
   const GH_LABEL='blessing';
+  // 填入免登录持久化接口地址（如免费 Cloudflare Worker），游客无需登录 GitHub 即可直接写入
+  const BLESSING_API='';
   const cards=[
     ['暴富咩','财运','钱包吃撑了','愿你今年数钱数到手酸，\n花钱不用再做阅读理解。'],
     ['好眠咩','好梦','被窝批准了','愿你闹钟响前自然醒，\n醒来发现今天还放假。'],
@@ -27,7 +29,6 @@
   const album=$('album'),sheet=$('overlay'),result=$('result'),collection=$('collection');
   const copyBtn=$('copy'),saveBtn=$('save'),resetBtn=$('reset-album');
   const party=$('party'),partySheep=$('party-sheep'),blessForm=$('bless-form'),blessInput=$('bless-input');
-  const blessSync=$('bless-sync'),blessGh=$('bless-gh'),blessMeta=$('bless-meta');
   const posterModal=$('poster-modal'),posterImg=$('poster-img');
   const engine=toyEngine(machine,$('tank'),$('effects'),$('sky'));
 
@@ -53,36 +54,37 @@
   function syncBlessingPool(){
     const merged=[...new Set([...myBlessings,...ghBlessings])];
     engine.setBlessings(merged);
-    if(blessMeta){
-      const count=ghBlessings.length;
-      blessMeta.textContent=count
-        ?`已汇聚 ${count} 条 GitHub 祝福墙新年祝福 · 点击空白夜空也能放花`
-        :'点击空白夜空可随手放花 · 发送后可一键存入 GitHub 永久上墙';
-    }
   }
   async function loadGitHubBlessings(force=false){
     try{
       const cached=JSON.parse(localStorage.getItem(ghCacheKey)||'null');
-      if(!force&&cached&&Array.isArray(cached.items)&&Date.now()-cached.ts<300000){
+      if(!force&&cached&&Array.isArray(cached.items)&&Date.now()-cached.ts<180000){
         ghBlessings=cached.items;ghLoaded=true;syncBlessingPool();return;
       }
     }catch{}
     if(ghLoaded&&!force)return;
     ghLoaded=true;
     try{
-      const res=await fetch(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
-        headers:{Accept:'application/vnd.github+json'}
-      });
-      if(!res.ok)return;
-      const data=await res.json();
-      if(!Array.isArray(data))return;
-      ghBlessings=data
-        .filter(item=>!item.pull_request&&typeof item.title==='string'&&(
-          /^\[祝福\]/.test(item.title.trim())||
-          (Array.isArray(item.labels)&&item.labels.some(l=>l&&l.name===GH_LABEL))
-        ))
-        .map(item=>item.title.trim().replace(/^\[祝福\]\s*/,'').replace(/\s+/g,' ').slice(0,24))
-        .filter(Boolean);
+      if(BLESSING_API){
+        const res=await fetch(BLESSING_API);
+        if(!res.ok)return;
+        const data=await res.json();
+        if(Array.isArray(data?.items))ghBlessings=data.items;
+      }else{
+        const res=await fetch(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
+          headers:{Accept:'application/vnd.github+json'}
+        });
+        if(!res.ok)return;
+        const data=await res.json();
+        if(!Array.isArray(data))return;
+        ghBlessings=data
+          .filter(item=>!item.pull_request&&typeof item.title==='string'&&(
+            /^\[祝福\]/.test(item.title.trim())||
+            (Array.isArray(item.labels)&&item.labels.some(l=>l&&l.name===GH_LABEL))
+          ))
+          .map(item=>item.title.trim().replace(/^\[祝福\]\s*/,'').replace(/\s+/g,' ').slice(0,24))
+          .filter(Boolean);
+      }
       try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
       syncBlessingPool();
     }catch{
@@ -245,7 +247,6 @@
     stage.setAttribute('inert','');
     party.hidden=false;
     party.scrollTop=0;
-    if(blessSync)blessSync.hidden=true;
     playBoom(.82);
     engine.startSky();
     $('party-again')?.focus({preventScroll:true});
@@ -254,7 +255,6 @@
     engine.stopSky();
     party.hidden=true;
     if(blessForm)blessForm.hidden=true;
-    if(blessSync)blessSync.hidden=true;
     $('status').textContent='';
     stage.removeAttribute('inert');
     if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
@@ -458,28 +458,31 @@
     }
   }
 
-  function submitBlessing(e){
+  async function submitBlessing(e){
     e?.preventDefault();
     if(!blessInput)return;
     const text=blessInput.value.trim().replace(/\s+/g,' ').slice(0,20);
-    if(!text){
-      blessInput.focus();
-      flash('先写一句新年祝福再发射吧');
-      return;
-    }
+    if(!text){blessInput.focus();return}
     myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);
     try{localStorage.setItem(myBlessKey,JSON.stringify(myBlessings))}catch{}
     syncBlessingPool();
     playBoom(.88);
     engine.burstBlessing(text);
-    if(blessGh){
-      const title=`[祝福] ${text}`;
-      const body=`🎆 来自 2027 好运咩扭蛋机的烟花祝福：\n\n> ${text}\n\n点击下方 **Submit new issue** 即可永久上墙，让所有人都能看到你的祝福随烟花绽放！`;
-      blessGh.href=`https://github.com/${GH_REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
-    }
-    if(blessSync)blessSync.hidden=false;
     blessInput.value='';
-    flash('祝福已随烟花升空！');
+    if(BLESSING_API){
+      try{
+        const res=await fetch(BLESSING_API,{
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({text})
+        });
+        if(res.ok){
+          ghBlessings=[text,...ghBlessings.filter(s=>s!==text)].slice(0,50);
+          try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
+          syncBlessingPool();
+        }
+      }catch{}
+    }
   }
 
   function spin(){

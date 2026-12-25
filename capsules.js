@@ -275,15 +275,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   const skyColors=['#ffd84d','#ff442e','#ff6ea8','#3be8dc','#ffe985','#ff942e','#cf94ff','#ff5e5e'];
   const confettiColors=['#ffd854','#ff4b36','#fff3b8','#ff85a8','#ffae2b','#ffe066'];
   const lanternChars=['福','吉','顺','喜','财','安','乐','羊'];
-  const defaultBlessings=[
-    '2027 新年快乐','喜气洋洋','三阳开泰','万事顺遂',
-    '平安喜乐','暴富好运','好事发生','前程似锦',
-    '所愿皆成','好运咩咩','岁岁常欢愉','今年稳了'
-  ];
-  let blessingPool=[...defaultBlessings];
+  let blessingPool=[];
   function setBlessings(list){
-    const clean=[...new Set((list||[]).map(s=>String(s||'').trim()).filter(s=>s.length>0&&s.length<=24))];
-    blessingPool=[...clean,...defaultBlessings.filter(s=>!clean.includes(s))];
+    blessingPool=[...new Set((list||[]).map(s=>String(s||'').trim()).filter(s=>s.length>0&&s.length<=24))];
     blessIdx=0;
   }
   function ensureSkySize(){
@@ -332,8 +326,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
   }
   function spawnBlessing(x,y,color,customText,featured=false){
+    const text=customText||(blessingPool.length?blessingPool[blessIdx++%blessingPool.length]:'');
+    if(!text)return;
     if(skyBlessings.length>=6)skyBlessings.shift();
-    const text=customText||blessingPool[blessIdx++%blessingPool.length];
     const padX=Math.min(140,skyWidth*.22);
     const bx=clamp(x,padX,skyWidth-padX);
     const by=clamp(y,64,skyHeight*.76);
