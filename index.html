@@ -4,15 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#ff643c">
-  <title>2027 元旦快乐！来扭一只好运猫</title>
-  <meta name="description" content="新年第一扭，哪只小猫来报喜？六只好运猫里，藏着一只特别的醒狮橘猫。">
-  <meta property="og:title" content="2027 元旦快乐！来扭一只好运猫">
-  <meta property="og:description" content="接住新年第一份好运，看看今年是哪只小猫罩着你！">
+  <title>2027 新年快乐！来扭一只好运咩</title>
+  <meta name="description" content="2027 第一扭，哪只小羊来报喜？六只好运咩里，藏着一只特别的醒狮小羊。">
+  <meta property="og:title" content="2027 新年快乐！来扭一只好运咩">
+  <meta property="og:description" content="接住新年第一份好运，看看今年是哪只小羊罩着你！">
   <meta property="og:image" content="https://ditto408.github.io/lucky-2027/assets/greeting.jpg">
   <meta property="og:type" content="website">
-  <link rel="icon" href="./assets/paw.svg" type="image/svg+xml">
+  <link rel="icon" href="./assets/sheep.svg" type="image/svg+xml">
   <link rel="preload" href="./assets/lucky.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="./assets/machine.webp" as="image">
+  <link rel="preload" href="./assets/logotype.webp" as="image">
+  <link rel="preload" href="./assets/cats.webp" as="image">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./capsules.js"></script>
   <script defer src="./app.js"></script>
@@ -20,7 +22,12 @@
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
     <defs>
-      <g id="paw"><ellipse cx="7" cy="15" rx="3.8" ry="5" transform="rotate(-28 7 15)"/><ellipse cx="15" cy="8" rx="4" ry="5.4" transform="rotate(-10 15 8)"/><ellipse cx="25" cy="8" rx="4" ry="5.4" transform="rotate(10 25 8)"/><ellipse cx="33" cy="15" rx="3.8" ry="5" transform="rotate(28 33 15)"/><path d="M20 15c-6 0-13 9-13 14 0 4 3 7 7 6 5-2 7-2 12 0 4 1 7-2 7-6 0-5-7-14-13-14Z"/></g>
+      <g id="sheep">
+        <path d="M12.5 13.5c-3.1-1.3-6.6.4-7 3.5-.3 2.2 1.2 4 3.2 4.5-.3 2.7.8 5.6 3.2 7.4 2.2 1.7 5.2 2.3 8.1 2.3s5.9-.6 8.1-2.3c2.4-1.8 3.5-4.7 3.2-7.4 2-.5 3.5-2.3 3.2-4.5-.4-3.1-3.9-4.8-7-3.5-1.3-2.5-4.3-4-7.5-4s-6.2 1.5-7.5 4Z"/>
+        <circle cx="15.8" cy="21" r="1.9" fill="#e62316"/>
+        <circle cx="24.2" cy="21" r="1.9" fill="#e62316"/>
+        <path d="M17.2 25.2c1.5 1.5 4.1 1.5 5.6 0" fill="none" stroke="#e62316" stroke-width="2" stroke-linecap="round"/>
+      </g>
       <g id="book" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round">
         <path fill="#ed593a" d="M3 8q9-3 17 2 8-5 17-2v25q-9-2-17 2-8-4-17-2Z"/>
         <path fill="#fff3c5" d="M6 4q8-2 14 3 6-5 14-3v24q-7-1-14 3-7-4-14-3Z"/>
@@ -30,8 +37,9 @@
     </defs>
   </svg>
   <main id="stage">
+    <div class="motes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <nav aria-label="图鉴与声音">
-      <button class="collection tool" id="collection" aria-label="打开好运猫图鉴">
+      <button class="collection tool" id="collection" aria-label="打开好运咩图鉴">
         <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#book"/></svg>
         图鉴 <b id="count">0/6</b>
       </button>
@@ -44,18 +52,18 @@
       </button>
     </nav>
     <div class="intro">
-      <h1><span class="year"><i></i>2027 元旦快乐<i></i></span>
+      <h1><span class="year"><i></i>2027 新年快乐<i></i></span>
         <img class="logo" src="./assets/logotype.webp" alt="好运扭蛋机" width="1296" height="432" fetchpriority="high" draggable="false">
       </h1>
-      <p class="tagline">新年第一扭，哪只小猫来报喜？</p>
+      <p class="tagline">2027 第一扭，哪只小羊来报喜？</p>
     </div>
     <div class="counter">
       <div class="plinth"></div>
-      <button id="machine" aria-label="转动醒狮橘猫扭蛋机，抽一只好运猫">
+      <button id="machine" aria-label="转动醒狮小羊扭蛋机，抽一只好运咩">
         <img class="toy" src="./assets/machine.webp" width="1086" height="1448" alt="" fetchpriority="high" draggable="false">
         <canvas id="tank" width="956" height="380" aria-hidden="true"></canvas>
         <div class="glass"></div>
-        <span class="dial"><span class="crank"><span><svg viewBox="0 0 40 40"><use href="#paw"/></svg></span></span></span>
+        <span class="dial"><span class="crank"><span><svg viewBox="0 0 40 40"><use href="#sheep"/></svg></span></span></span>
         <span class="bulbs"><i></i><i></i><i></i><i></i></span>
         <svg class="glint g1" viewBox="0 0 40 40"><use href="#shine"/></svg>
         <svg class="glint g2" viewBox="0 0 40 40"><use href="#shine"/></svg>
@@ -67,7 +75,7 @@
         <svg class="rotate" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16a14 14 0 0 1 25-4l2 4m0-10v10h-10M33 24a14 14 0 0 1-25 4l-2-4m0 10V24h10"/></svg>
         <span id="cta">扭一下</span>
       </button>
-      <p class="caption" id="caption">集齐 6 只好运猫，解锁新年烟花</p>
+      <p class="caption" id="caption">集齐 6 只好运咩，解锁满城烟花</p>
     </div>
   </main>
   <div id="overlay" hidden>
@@ -82,17 +90,53 @@
         <button id="mycats" class="more"><svg viewBox="0 0 40 40"><use href="#book"/></svg><span id="progress"></span></button>
         <button id="again" class="primary">再扭一次</button>
       </div>
+      <div class="result-actions">
+        <button id="copy" class="copy" type="button">复制祝福</button>
+        <button id="save" class="copy save" type="button">保存签图</button>
+      </div>
     </section>
     <section id="album" class="ticket" role="dialog" aria-labelledby="albumtitle" aria-modal="true" hidden>
       <button type="button" class="close" aria-label="回到扭蛋机"></button>
-      <h2 id="albumtitle">好运猫图鉴</h2>
+      <h2 id="albumtitle">好运咩图鉴</h2>
       <p id="tip"></p>
       <div id="grid"></div>
       <button class="primary" id="back">去扭蛋</button>
+      <button class="album-reset" id="reset-album" type="button" hidden>重新集齐</button>
     </section>
   </div>
   <canvas id="effects" aria-hidden="true"></canvas>
   <p id="status" role="status" aria-live="polite"></p>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div id="party" hidden role="dialog" aria-modal="true" aria-labelledby="party-title">
+    <div class="party-card">
+      <span class="party-badge">2027 · 新年快乐</span>
+      <div class="party-sheep" id="party-sheep"></div>
+      <h2 id="party-title">六只好运咩<br>全员到齐</h2>
+      <p class="party-sub">六份好运都到齐了，今年稳了</p>
+      <form id="bless-form" class="bless-form" hidden>
+        <div class="bless-row">
+          <input id="bless-input" class="bless-input" type="text" maxlength="20" placeholder="写一句 2027 祝福，随烟花升空…" autocomplete="off">
+          <button id="bless-send" class="bless-send" type="submit">发射</button>
+        </div>
+        <div id="bless-sync" class="bless-sync" hidden>
+          <span>已随烟花升空！</span>
+          <a id="bless-gh" class="bless-gh" target="_blank" rel="noopener noreferrer">存入 GitHub 永久上墙 →</a>
+        </div>
+        <p id="bless-meta" class="bless-meta"></p>
+      </form>
+      <div class="party-buttons">
+        <button id="party-again" class="primary" type="button">发送祝福</button>
+        <button id="party-close" class="party-ghost" type="button">继续玩</button>
+      </div>
+    </div>
+  </div>
+  <div id="poster-modal" hidden role="dialog" aria-modal="true" aria-label="长按保存好运签">
+    <div class="poster-sheet">
+      <button type="button" class="close" id="poster-close" aria-label="关闭预览"></button>
+      <img id="poster-img" alt="2027 新年好运签">
+      <p class="poster-tip">长按上方图片即可保存或转发给好友</p>
+    </div>
+  </div>
   <audio preload="none" id="tune" src="./assets/changan.mp3" loop playsinline></audio>
   <audio preload="none" id="turn" src="./assets/turn.mp3" playsinline></audio>
   <audio preload="none" id="boom" src="./assets/bloom.mp3" playsinline></audio>
