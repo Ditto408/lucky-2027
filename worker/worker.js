@@ -45,10 +45,37 @@ function cacheRequest(req, pathname) {
 
 function cleanText(raw, maxLen) {
   return String(raw ?? "")
-    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\uFEFF]/g, " ")
     .trim()
     .replace(/\s+/g, " ")
     .slice(0, maxLen);
+}
+
+const MOD_RULES = {
+  xss: /<\s*\/?\s*[a-z]|javascript:|data:|vbscript:|on\w+\s*=|!\[[^\]]*\]\(/i,
+  url: /(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|cn|net|org|io|me|cc|tv|xyz|top|vip|app|dev|site|shop|icu|link|gg)\b)/i,
+  phoneOrLongNum: /(?<!\d)1[3-9]\d{9}(?!\d)|\d{9,}/,
+  spamCompact: /(?:加微|加v|微信号|vx号|v信|wechat|加q|qq群|电报|telegram|刷单|兼职日结|代刷|网贷|博彩|菠菜|赌博|六合彩|时时彩|办证|开发票|裸聊|约炮|外围|招嫖|色情|黄网|毛片|成人网|私服)/i,
+  abuseZh: /(?:操你|草泥马|肏|傻逼|煞笔|沙比|妈逼|尼玛|你妈死|全家死|死全家|去死|狗娘|贱人|婊子|脑残|智障|畜生|王八蛋|杂种|自杀|跳楼)/,
+  abuseEn: /(?:^|[^a-z])(fuck|shit|bitch|asshole|dick|pussy|cunt|whore|slut|nigger|faggot|retard|kys|cnm|nmsl|tmd|rnmd|wcnm|sb)(?:$|[^a-z])/i,
+  asciiSpam: /([!-~])\1{6,}/,
+  hasMeaningful: /[\p{L}\p{N}\p{Extended_Pictographic}]/u,
+};
+
+function moderateBlessing(text) {
+  if (!text) return { ok: false, reason: "empty" };
+  const norm = text.normalize("NFKC").toLowerCase();
+  const compact = norm.replace(/[\s·•\-_~*.,，。!！?？|\/\\]+/g, "");
+  if (!MOD_RULES.hasMeaningful.test(norm)) return { ok: false, reason: "meaningless" };
+  if (MOD_RULES.asciiSpam.test(norm)) return { ok: false, reason: "spam_repeat" };
+  if (MOD_RULES.xss.test(norm)) return { ok: false, reason: "unsafe_markup" };
+  if (MOD_RULES.url.test(norm)) return { ok: false, reason: "link_not_allowed" };
+  if (MOD_RULES.phoneOrLongNum.test(compact)) return { ok: false, reason: "contact_not_allowed" };
+  if (MOD_RULES.spamCompact.test(compact)) return { ok: false, reason: "ad_or_spam" };
+  if (MOD_RULES.abuseZh.test(compact) || MOD_RULES.abuseEn.test(norm)) {
+    return { ok: false, reason: "inappropriate_content" };
+  }
+  return { ok: true };
 }
 
 async function gh(env, path, init = {}) {
@@ -140,7 +167,7 @@ export default {
           const t = i.title.trim();
           if (!/^\[祝福\]/.test(t)) continue;
           const cleaned = cleanText(t.replace(/^\[祝福\]\s*/, ""), 24);
-          if (!cleaned || seen.has(cleaned)) continue;
+          if (!cleaned || seen.has(cleaned) || !moderateBlessing(cleaned).ok) continue;
           seen.add(cleaned);
           items.push(cleaned);
         }
@@ -199,6 +226,11 @@ export default {
 
         const text = cleanText(body?.text, 20);
         if (!text) return json(req, { error: "empty" }, 400);
+
+        const mod = moderateBlessing(text);
+        if (!mod.ok) {
+          return json(req, { ok: false, moderated: true, error: "moderated", reason: mod.reason }, 422);
+        }
 
         const allowed = await checkRateLimit(req);
         if (!allowed) {

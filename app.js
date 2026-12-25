@@ -56,6 +56,25 @@
   function savePendingBlessings(){
     try{localStorage.setItem(pendingBlessKey,JSON.stringify(pendingBlessings))}catch{}
   }
+  const modRules={
+    xss:/<\s*\/?\s*[a-z]|javascript:|data:|vbscript:|on\w+\s*=|!\[[^\]]*\]\(/i,
+    url:/(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|cn|net|org|io|me|cc|tv|xyz|top|vip|app|dev|site|shop|icu|link|gg)\b)/i,
+    contact:/(?<!\d)1[3-9]\d{9}(?!\d)|\d{9,}/,
+    spam:/(?:加微|加v|微信号|vx号|v信|wechat|加q|qq群|电报|telegram|刷单|兼职日结|代刷|网贷|博彩|菠菜|赌博|六合彩|时时彩|办证|开发票|裸聊|约炮|外围|招嫖|色情|黄网|毛片|成人网|私服)/i,
+    abuseZh:/(?:操你|草泥马|肏|傻逼|煞笔|沙比|妈逼|尼玛|你妈死|全家死|死全家|去死|狗娘|贱人|婊子|脑残|智障|畜生|王八蛋|杂种|自杀|跳楼)/,
+    abuseEn:/(?:^|[^a-z])(fuck|shit|bitch|asshole|dick|pussy|cunt|whore|slut|nigger|faggot|retard|kys|cnm|nmsl|tmd|rnmd|wcnm|sb)(?:$|[^a-z])/i,
+    repeat:/([!-~])\1{6,}/,
+    meaningful:/[\p{L}\p{N}\p{Extended_Pictographic}]/u
+  };
+  function canPublishOnline(text){
+    if(!text)return false;
+    const norm=text.normalize('NFKC').toLowerCase();
+    const compact=norm.replace(/[\s·•\-_~*.,，。!！?？|\/\\]+/g,'');
+    if(!modRules.meaningful.test(norm)||modRules.repeat.test(norm))return false;
+    if(modRules.xss.test(norm)||modRules.url.test(norm)||modRules.contact.test(compact))return false;
+    if(modRules.spam.test(compact)||modRules.abuseZh.test(compact)||modRules.abuseEn.test(norm))return false;
+    return true;
+  }
   async function fetchWithTimeout(url,init={},ms=8000){
     const ac=typeof AbortController!=='undefined'?new AbortController():null;
     const id=ac?setTimeout(()=>ac.abort(),ms):0;
@@ -527,14 +546,16 @@
   async function submitBlessing(e){
     e?.preventDefault();
     if(!blessInput)return;
-    const text=blessInput.value.replace(/[\u0000-\u001F\u007F]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
+    const text=blessInput.value.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\uFEFF]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
     if(!text){blessInput.focus();return}
+    // 无论是否通过线上审核，发祝福本人始终立刻在本地屏幕与本地池可见
     myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);
     try{localStorage.setItem(myBlessKey,JSON.stringify(myBlessings))}catch{}
     syncBlessingPool();
     playBoom(.88);
     engine.burstBlessing(text);
     blessInput.value='';
+    if(!canPublishOnline(text))return;
     const now=Date.now();
     if(lastSubmit.text===text&&now-lastSubmit.ts<3000)return;
     lastSubmit={text,ts:now};
