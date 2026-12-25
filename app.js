@@ -364,6 +364,7 @@
   function closeParty(){
     engine.stopSky();
     party.hidden=true;
+    party.classList.remove('composing','typing');
     if(blessForm)blessForm.hidden=true;
     $('status').textContent='';
     stage.removeAttribute('inert');
@@ -667,10 +668,11 @@
     if(!blessForm)return;
     if(blessForm.hidden){
       blessForm.hidden=false;
+      party?.classList.add('composing');
       haptic(12);
       playBoom(.78);
       engine.burstSky();
-      setTimeout(()=>{blessInput?.focus({preventScroll:true});blessForm.scrollIntoView({block:'nearest',behavior:'smooth'})},60);
+      setTimeout(()=>{blessInput?.focus({preventScroll:true})},60);
     }else if(blessInput&&blessInput.value.trim()){
       submitBlessing();
     }else{
@@ -680,10 +682,20 @@
       blessInput?.focus({preventScroll:true});
     }
   });
+  let blurTimer;
   blessInput?.addEventListener('focus',()=>{
-    setTimeout(()=>blessForm?.scrollIntoView({block:'nearest',behavior:'smooth'}),260);
+    clearTimeout(blurTimer);
+    party?.classList.add('composing','typing');
+    setTimeout(()=>blessForm?.scrollIntoView({block:'end',behavior:'smooth'}),220);
   });
-  blessForm?.addEventListener('submit',submitBlessing);
+  blessInput?.addEventListener('blur',()=>{
+    clearTimeout(blurTimer);
+    blurTimer=setTimeout(()=>party?.classList.remove('typing'),140);
+  });
+  blessForm?.addEventListener('submit',e=>{
+    submitBlessing(e);
+    blessInput?.blur();
+  });
   $('party-close')?.addEventListener('click',closeParty);
   party?.addEventListener('click',e=>{
     if(!e.target.closest('button,input,form,a')){

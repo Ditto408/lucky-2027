@@ -134,13 +134,13 @@ h1{line-height:1}
 .copy:active{transform:translateY(3px)}
 .copy.copied{background:linear-gradient(#fff7c2,#ffd666);border-color:#d07b12;color:#791c14}
 @keyframes card-in{from{opacity:0;translate:0 12px}to{opacity:1;translate:0 0}}
-#sky{position:fixed;inset:0;width:100%;height:100%;height:100dvh;pointer-events:none;z-index:95;background:transparent}
-#sky.on{background:transparent}
-#party{position:fixed;inset:0;height:100%;height:100dvh;z-index:85;display:flex;align-items:safe center;justify-content:center;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:manipulation;padding:calc(20px + var(--top)) 16px calc(20px + var(--bottom));background:radial-gradient(circle at 50% 38%,#5a120ad9,#1c0200eb 82%);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#sky{position:fixed;inset:0;width:100%;height:100%;height:100dvh;pointer-events:none;z-index:85;background:transparent}
+#sky.on{background:radial-gradient(circle at 50% 38%,#5a120ad9,#1c0200eb 82%);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#party{position:fixed;inset:0;height:100%;height:100dvh;z-index:90;display:flex;align-items:safe center;justify-content:center;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:manipulation;padding:calc(20px + var(--top)) 16px calc(20px + var(--bottom));background:transparent}
 #party[hidden]{display:none}
 .party-card{position:relative;margin:auto;width:min(92vw,480px);text-align:center;animation:partyIn .5s cubic-bezier(.2,1.4,.4,1) both}
 @keyframes partyIn{from{transform:scale(.92) translateY(16px);opacity:0}to{transform:none;opacity:1}}
-.party-badge{display:inline-block;padding:5px 16px;border:1px solid #ffd85499;border-radius:999px;color:#ffd854;font-size:13px;font-weight:700;letter-spacing:.28em;text-indent:.28em}
+.party-badge{display:inline-block;padding:5px 16px;border:1px solid #ffd85499;border-radius:999px;background:rgba(46,6,3,.42);color:#ffd854;font-size:13px;font-weight:700;letter-spacing:.28em;text-indent:.28em}
 .party-sheep{display:grid;grid-template-columns:repeat(3,1fr);gap:20px 8px;max-width:330px;margin:26px auto 8px}
 .party-sheep-item{display:flex;flex-direction:column;align-items:center;gap:6px;animation:sheepPop .5s cubic-bezier(.2,1.6,.4,1) both}
 .party-sheep-item:nth-child(2){animation-delay:.08s}
@@ -149,18 +149,19 @@ h1{line-height:1}
 .party-sheep-item:nth-child(5){animation-delay:.32s}
 .party-sheep-item:nth-child(6){animation-delay:.4s}
 .party-sheep .kitten{width:84px;height:84px;filter:drop-shadow(0 6px 10px #0006)}
-.party-name{font-size:14px;font-weight:800;color:#fff3ca;letter-spacing:.08em}
+.party-name{font-size:14px;font-weight:800;color:#fff3ca;letter-spacing:.08em;text-shadow:0 1px 4px #2a0402}
 @keyframes sheepPop{from{transform:translateY(24px) scale(.4);opacity:0}to{transform:none;opacity:1}}
 .party-card h2{margin-top:18px;font:400 clamp(34px,5.6vh,50px)/1.25 var(--head);color:#ffd854;letter-spacing:.03em;text-shadow:0 3px 0 #7a0e06,0 8px 22px #0009}
-.party-sub{margin-top:10px;font-size:clamp(15px,2.2vh,19px);font-weight:700;color:#ffe9ad;letter-spacing:.05em}
+.party-sub{margin-top:10px;font-size:clamp(15px,2.2vh,19px);font-weight:700;color:#ffe9ad;letter-spacing:.05em;text-shadow:0 1px 6px #2a0402}
 .party-buttons{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:20px}
 .party-buttons .primary{min-width:min(86vw,300px);padding:0 1.45em}
-.party-ghost{color:#ffe9ad;font-size:15px;font-weight:700;letter-spacing:.1em;padding:8px 20px;border-radius:999px}
-.bless-form{margin:18px auto 0;max-width:390px;animation:card-in .28s ease-out both}
-.bless-row{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:999px;background:rgba(46,6,3,.82);border:2px solid #ffd854cc;box-shadow:0 6px 20px #0006}
+.party-ghost{color:#ffe9ad;font-size:15px;font-weight:700;letter-spacing:.1em;padding:8px 20px;border-radius:999px;white-space:nowrap;flex-shrink:0}
+.bless-form{margin:18px auto 0;width:100%;max-width:390px;animation:card-in .28s ease-out both}
+.bless-row{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:999px;background:rgba(46,6,3,.88);border:2px solid #ffd854dd;box-shadow:0 6px 22px #0008}
 .bless-input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#fff7d6;font:600 16px/1.35 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;user-select:text;-webkit-user-select:text}
 .bless-input::placeholder{color:#ffdf9c99}
-.bless-send{flex:0 0 auto;min-height:40px;padding:0 18px;border-radius:999px;font-size:15px;font-weight:800;letter-spacing:.08em;color:#fffbea;background:linear-gradient(#ff6a3d,#d91b16);border:2px solid #ffe075;box-shadow:0 2px 0 #8f140d;transition:transform .14s,filter .18s}
+.bless-send{flex:0 0 auto;min-height:40px;padding:0 18px;border-radius:999px;font-size:15px;font-weight:800;letter-spacing:.08em;white-space:nowrap;color:#fffbea;background:linear-gradient(#ff6a3d,#d91b16);border:2px solid #ffe075;box-shadow:0 2px 0 #8f140d;transition:transform .14s,filter .18s}
+#party.composing #party-again{display:none}
 .bless-send:active{transform:translateY(2px)}
 .album-reset{display:block;margin:12px auto 0;padding:8px 16px;min-height:38px;font-size:13px;font-weight:700;color:#a54534;letter-spacing:.06em;border-radius:999px;transition:color .18s,background .18s}
 .album-reset.confirming{color:#fff5ca;background:#c42416}
@@ -256,6 +257,13 @@ h1{line-height:1}
  .party-buttons{gap:8px;margin-top:14px}
  .party-buttons .primary{--h:clamp(48px,6.4dvh,58px);font-size:clamp(20px,2.8dvh,26px);min-width:min(82vw,260px)}
  .party-ghost{font-size:14px;padding:8px 18px}
+ #party.typing{align-items:flex-end;padding-bottom:calc(12px + var(--bottom))}
+ #party.typing .party-card{margin:0 auto}
+ #party.typing .party-badge,#party.typing .party-sheep,#party.typing .party-sub{display:none}
+ #party.typing .party-card h2{margin-top:0;font-size:24px}
+ #party.typing .party-card h2 br{display:none}
+ #party.typing .bless-form{margin-top:10px;max-width:none}
+ #party.typing .party-buttons{margin-top:8px}
 }
 @media(max-width:370px){.collection svg{display:none}.intro .year{font-size:15px}.ticket{padding:15px 12px 16px}.ticket .primary{font-size:18px;padding:0 16px}}
 @media(max-height:700px) and (orientation:portrait){
@@ -268,7 +276,7 @@ h1{line-height:1}
  .party-sheep .kitten{width:54px;height:54px}
  .party-card h2{font-size:26px}
 }
-@media(max-height:590px) and (orientation:landscape) {
+@media(max-height:590px) and (min-width:560px) and (orientation:landscape) {
  .intro{bottom:46%;width:min(40vw,65vh)}
  .tagline{margin-top:1vh;font-size:14px}
  .year{font-size:18px}
