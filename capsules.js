@@ -407,8 +407,10 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     const card=document.querySelector('#party:not([hidden]) .party-card');
     if(!card||!skyWidth||!skyHeight)return null;
     const safeTop=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top'))||0;
-    const top=safeTop+10;
-    const bottom=Math.max(top+30,card.getBoundingClientRect().top-8);
+    const cardTop=card.getBoundingClientRect().top;
+    const tight=cardTop<70;
+    const top=safeTop+(tight?1:10);
+    const bottom=Math.max(top+16,cardTop-(tight?2:8));
     return [top,bottom];
   }
   function spawnBlessing(x,y,color,customText,featured=false){
@@ -604,11 +606,13 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     const pop=bl.age<.24?(0.55+0.53*Math.sin((bl.age/.24)*Math.PI*.62)):1.02-(p-.1)*.04;
     const alpha=bl.age<.2?bl.age/.2:unit((1-p)*2.2);
     const lift=p*(mobSky?22:32);
-    const lines=wrapBlessing(bl.text,mobSky?10:12);
+    const charsFor=size=>Math.max(6,Math.min(20,Math.floor(maxTextW/(size*1.02))));
     let fs=bl.featured?Math.round(blessFontSize*1.2):blessFontSize;
+    let lines=wrapBlessing(bl.text,charsFor(fs));
     if(bl.band){
-      const fit=Math.floor((bl.band[1]-bl.band[0]-4)/(lines.length*1.16));
-      fs=Math.max(14,Math.min(fs,fit));
+      const fit=Math.floor((bl.band[1]-bl.band[0])/(lines.length*1.16));
+      const next=Math.max(14,Math.min(fs,fit));
+      if(next!==fs){fs=next;lines=wrapBlessing(bl.text,charsFor(fs));}
     }
     const lineH=fs*1.16,totalH=lineH*lines.length;
     skyCtx.save();
@@ -872,20 +876,20 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     if(!skyActive){startSky();return}
     launchSalvo(12,true);
   }
-  function burstBlessing(text,withText=true){
+  function burstBlessing(text){
     if(!skyCanvas)return;
     const clean=String(text||'').trim().slice(0,24);
-    if(motion.matches){ensureSkySize();skyCanvas.classList.add('on');drawStillSky(withText?clean:'');return}
+    if(motion.matches){ensureSkySize();skyCanvas.classList.add('on');drawStillSky(clean);return}
     ensureSkySize();
     if(!skyActive){startSky()}
     if(!clean){launchSalvo(12,true);return}
     suppressText=clean;
     clearTimeout(suppressTimer);
-    if(withText)suppressTimer=setTimeout(()=>{suppressText=''},3000);
+    suppressTimer=setTimeout(()=>{suppressText=''},3000);
     // Featured custom blessing bursts at upper-center with twin companion salvos & fountains
     const cx=skyWidth*.5,cy=skyHeight*rand(.15,.23);
     spawnSkyBurst(cx,cy,true,'brocade',false,true);
-    if(withText)spawnBlessing(cx,cy,'#ffd854',clean,true);
+    spawnBlessing(cx,cy,'#ffd854',clean,true);
     spawnSkyBurst(skyWidth*rand(.14,.26),skyHeight*rand(.22,.36),true,'peony',false);
     spawnSkyBurst(skyWidth*rand(.74,.86),skyHeight*rand(.22,.36),true,'willow',false);
     spawnConfettiWave(44);

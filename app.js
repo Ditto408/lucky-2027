@@ -53,7 +53,7 @@
   const stage=$('stage'),machine=$('machine'),button=$('spin'),sound=$('music');
   const album=$('album'),sheet=$('overlay'),result=$('result'),collection=$('collection');
   const copyBtn=$('copy'),saveBtn=$('save'),resetBtn=$('reset-album');
-  const party=$('party'),partySheep=$('party-sheep'),blessForm=$('bless-form'),blessInput=$('bless-input'),blessBanner=$('bless-banner');
+  const party=$('party'),partySheep=$('party-sheep'),blessForm=$('bless-form'),blessInput=$('bless-input');
   const posterModal=$('poster-modal'),posterImg=$('poster-img');
   const engine=toyEngine(machine,$('tank'),$('effects'),$('sky'));
 
@@ -367,7 +367,6 @@
     if(blessForm)blessForm.hidden=true;
     stage.setAttribute('inert','');
     party.hidden=false;
-    hideBlessBanner();
     party.scrollTop=0;
     playBoom(.82);
     engine.startSky();
@@ -376,26 +375,12 @@
   function closeParty(){
     clearTimeout(burstTimer);
     engine.stopSky();
-    hideBlessBanner();
     party.hidden=true;
     party.classList.remove('composing','typing');
     if(blessForm)blessForm.hidden=true;
     $('status').textContent='';
     stage.removeAttribute('inert');
     if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
-  }
-  function showBlessBanner(text){
-    if(!blessBanner)return;
-    blessBanner.textContent=text;
-    blessBanner.hidden=false;
-    blessBanner.classList.remove('show');
-    void blessBanner.offsetWidth;
-    blessBanner.classList.add('show');
-  }
-  function hideBlessBanner(){
-    if(!blessBanner)return;
-    blessBanner.hidden=true;
-    blessBanner.classList.remove('show');
   }
   function closePoster(){
     if(!posterModal)return;
@@ -621,15 +606,14 @@
     haptic(15);
     playBoom(.88);
     const keyboardOpen=matchMedia('(max-width:520px)').matches&&document.activeElement===blessInput;
-    const useBanner=matchMedia('(pointer:coarse)').matches||innerWidth<=520;
     blessInput.value='';
-    if(useBanner)showBlessBanner(text);
+    party?.classList.remove('typing');
     if(keyboardOpen){
       blessInput.blur();
       clearTimeout(burstTimer);
-      burstTimer=setTimeout(()=>{if(!party.hidden)engine.burstBlessing(text,!useBanner)},180);
+      burstTimer=setTimeout(()=>{if(!party.hidden)engine.burstBlessing(text)},180);
     }else{
-      engine.burstBlessing(text,!useBanner);
+      engine.burstBlessing(text);
     }
     if(!canPublishOnline(text))return;
     const now=Date.now();

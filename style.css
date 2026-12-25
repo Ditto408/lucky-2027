@@ -158,9 +158,6 @@ h1{line-height:1}
 .party-buttons{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:20px}
 .party-buttons .primary{min-width:min(86vw,300px);padding:0 1.45em}
 .party-ghost{color:#ffe9ad;font-size:15px;font-weight:700;letter-spacing:.1em;min-height:44px;padding:8px 20px;border-radius:999px;white-space:nowrap;flex-shrink:0}
-.bless-banner{position:fixed;left:50%;top:calc(var(--top) + 10px);z-index:6;width:max-content;max-width:min(10.6em,calc(100vw - 24px));margin:0;padding:0 4px;text-align:center;font:400 clamp(20px,5.4vw,26px)/1.15 var(--head);letter-spacing:.04em;color:#ffe27a;text-shadow:0 2px 0 #7a0e06,0 -2px 0 #7a0e06,2px 0 0 #7a0e06,-2px 0 0 #7a0e06,0 0 14px #ffb413cc;pointer-events:none;text-wrap:balance;opacity:0}
-.bless-banner.show{animation:blessBanner .5s cubic-bezier(.2,1.15,.4,1) forwards}
-@keyframes blessBanner{0%{opacity:0;transform:translate(-50%,14px) scale(.72)}70%{opacity:1;transform:translate(-50%,0) scale(1.04)}100%{opacity:1;transform:translate(-50%,0) scale(1)}}
 .bless-form{margin:18px auto 0;width:100%;max-width:390px;animation:card-in .28s ease-out both}
 .bless-row{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:999px;background:rgba(46,6,3,.88);border:2px solid #ffd854dd;box-shadow:0 6px 22px #0008}
 .bless-input{flex:1;min-width:0;min-height:44px;border:0;outline:0;background:transparent;color:#fff7d6;font:600 16px/1.35 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;user-select:text;-webkit-user-select:text}
@@ -319,7 +316,6 @@ h1{line-height:1}
  #grid{grid-template-columns:repeat(6,1fr);gap:1%}
  #album{width:90vw;padding-top:15px}
  #tip{margin:0}
- .bless-banner{top:calc(var(--top) + 2px);max-width:calc(100vw - 24px);font-size:17px;line-height:1.1;letter-spacing:0}
  .party-card{width:min(92vw,680px);display:grid;grid-template-columns:44% 1fr;column-gap:16px;align-items:center;text-align:center}
  .party-badge,.party-sheep{grid-column:1}
  .party-sheep{margin:8px auto 0;gap:8px 4px;max-width:240px}
@@ -355,5 +351,4 @@ h1{line-height:1}
 }
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{animation:none!important;transition:none!important}
- .bless-banner.show{animation:none!important;opacity:1;transform:translateX(-50%)}
 }
