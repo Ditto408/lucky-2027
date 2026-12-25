@@ -605,13 +605,22 @@
     syncBlessingPool();
     haptic(15);
     playBoom(.88);
-    const keyboardOpen=matchMedia('(max-width:520px)').matches&&document.activeElement===blessInput;
+    const isMobile=matchMedia('(max-width:520px)').matches;
+    const keyboardOpen=isMobile&&(document.activeElement===blessInput||party?.classList.contains('typing'));
     blessInput.value='';
+    clearTimeout(blurTimer);
     party?.classList.remove('typing');
     if(keyboardOpen){
       blessInput.blur();
+      party.scrollTop=0;
+      window.scrollTo(0,0);
       clearTimeout(burstTimer);
-      burstTimer=setTimeout(()=>{if(!party.hidden)engine.burstBlessing(text)},180);
+      burstTimer=setTimeout(()=>{
+        if(!party.hidden){
+          party.scrollTop=0;
+          engine.burstBlessing(text);
+        }
+      },260);
     }else{
       engine.burstBlessing(text);
     }

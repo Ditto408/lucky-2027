@@ -274,7 +274,8 @@ h1{line-height:1}
  .party-buttons{gap:8px;margin-top:14px}
  .party-buttons .primary{--h:clamp(48px,6.4dvh,58px);font-size:clamp(20px,2.8dvh,26px);min-width:min(82vw,260px)}
  .party-ghost{font-size:14px;padding:8px 18px}
- #party.typing{align-items:flex-end;padding-bottom:calc(12px + var(--bottom))}
+ #party:not(.typing){padding-top:calc(68px + var(--top))}
+ #party.typing{align-items:flex-end;padding-top:calc(12px + var(--top));padding-bottom:calc(12px + var(--bottom))}
  #party.typing .party-card{margin:0 auto}
  #party.typing .party-badge,#party.typing .party-sheep,#party.typing .party-sub{display:none}
  #party.typing .party-card h2{margin-top:0;font-size:24px}
