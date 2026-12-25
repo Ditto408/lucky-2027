@@ -56,22 +56,28 @@
   function savePendingBlessings(){
     try{localStorage.setItem(pendingBlessKey,JSON.stringify(pendingBlessings))}catch{}
   }
+  const zhDigitMap={零:'0',〇:'0',一:'1',二:'2',三:'3',四:'4',五:'5',六:'6',七:'7',八:'8',九:'9',壹:'1',贰:'2',貳:'2',叁:'3',參:'3',肆:'4',伍:'5',陆:'6',陸:'6',柒:'7',捌:'8',玖:'9'};
   const modRules={
+    zalgo:/[\u0300-\u036F\u0483-\u0489\u1AB0-\u1AFF\u1DC0-\u1DFF]{3,}/,
     xss:/<\s*\/?\s*[a-z]|javascript:|data:|vbscript:|on\w+\s*=|!\[[^\]]*\]\(/i,
-    url:/(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:com|cn|net|org|io|me|cc|tv|xyz|top|vip|app|dev|site|shop|icu|link|gg)\b)/i,
+    url:/(?:https?:\/\/|www\.|t\.me\/|bit\.ly\/|[a-z0-9-]+(?:\.|\[\.\]|\(\.\)|点)(?:com|cn|net|org|io|me|cc|tv|xyz|top|vip|app|dev|site|shop|icu|link|gg)(?:$|[^a-z]))/i,
     contact:/(?<!\d)1[3-9]\d{9}(?!\d)|\d{9,}/,
-    spam:/(?:加微|加v|微信号|vx号|v信|wechat|加q|qq群|电报|telegram|刷单|兼职日结|代刷|网贷|博彩|菠菜|赌博|六合彩|时时彩|办证|开发票|裸聊|约炮|外围|招嫖|色情|黄网|毛片|成人网|私服)/i,
-    abuseZh:/(?:操你|草泥马|肏|傻逼|煞笔|沙比|妈逼|尼玛|你妈死|全家死|死全家|去死|狗娘|贱人|婊子|脑残|智障|畜生|王八蛋|杂种|自杀|跳楼)/,
-    abuseEn:/(?:^|[^a-z])(fuck|shit|bitch|asshole|dick|pussy|cunt|whore|slut|nigger|faggot|retard|kys|cnm|nmsl|tmd|rnmd|wcnm|sb)(?:$|[^a-z])/i,
-    repeat:/([!-~])\1{6,}/,
+    social:/(?:vx|wx|v信|威信|微芯|扣扣|qq|抖音号|抖音號|小红书号|小紅書號|快手号|快手號)\s*[:：]?\s*[a-z0-9_-]{4,}/i,
+    spam:/(?:加微|加v|微信号|微信號|vx号|v信|威信|微芯|wechat|加q|qq群|扣扣群|电报|電報|telegram|刷单|刷單|兼职日结|兼職日結|代刷|网贷|網貸|博彩|菠菜|赌博|賭博|六合彩|时时彩|時時彩|办证|辦證|开发票|開發票|裸聊|约炮|約炮|外围|外圍|招嫖|色情|黄网|黃網|毛片|成人网|成人網|私服|开房|開房)/i,
+    abuseZh:/(?:操你|草泥马|草泥馬|肏|傻逼|傻屄|煞笔|煞筆|沙比|妈逼|媽逼|尼玛|尼瑪|你妈死|你媽死|全家死|死全家|去死|狗娘|贱人|賤人|婊子|脑残|腦殘|智障|畜生|王八蛋|杂种|雜種|废物|廢物|自杀|自殺|跳楼|跳樓)/,
+    abuseEn:/(?:^|[^a-z])(fuck|f[*_@u]+ck|shit|sh[*_1!]+t|bitch|b[*_1!]+tch|asshole|dick|pussy|cunt|whore|slut|nigger|faggot|retard|kys|cnm|nmsl|tmd|rnmd|wcnm|sb)(?:$|[^a-z])/i,
+    repeatChar:/(.)\1{7,}/u,
+    repeatPair:/(..)\1{4,}/u,
+    pureDigits:/^\d{6,}$/,
     meaningful:/[\p{L}\p{N}\p{Extended_Pictographic}]/u
   };
   function canPublishOnline(text){
-    if(!text)return false;
+    if(!text||modRules.zalgo.test(text))return false;
     const norm=text.normalize('NFKC').toLowerCase();
-    const compact=norm.replace(/[\s·•\-_~*.,，。!！?？|\/\\]+/g,'');
-    if(!modRules.meaningful.test(norm)||modRules.repeat.test(norm))return false;
-    if(modRules.xss.test(norm)||modRules.url.test(norm)||modRules.contact.test(compact))return false;
+    const compact=norm.replace(/[^\p{Script=Han}a-z0-9]/gu,'');
+    const digitCompact=norm.replace(/[\uFE0E\uFE0F\u20E3]/g,'').replace(/[零〇一二三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖]/g,ch=>zhDigitMap[ch]||ch).replace(/[^\d]/g,'');
+    if(!modRules.meaningful.test(norm)||modRules.repeatChar.test(norm)||modRules.repeatPair.test(compact)||modRules.pureDigits.test(compact))return false;
+    if(modRules.xss.test(norm)||modRules.url.test(norm)||modRules.contact.test(digitCompact)||modRules.social.test(norm))return false;
     if(modRules.spam.test(compact)||modRules.abuseZh.test(compact)||modRules.abuseEn.test(norm))return false;
     return true;
   }
