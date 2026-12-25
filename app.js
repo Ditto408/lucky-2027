@@ -70,15 +70,18 @@
     if(ghLoaded&&!force)return;
     ghLoaded=true;
     try{
-      const res=await fetch(`https://api.github.com/repos/${GH_REPO}/issues?labels=${encodeURIComponent(GH_LABEL)}&state=open&per_page=30`,{
+      const res=await fetch(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
         headers:{Accept:'application/vnd.github+json'}
       });
       if(!res.ok)return;
       const data=await res.json();
       if(!Array.isArray(data))return;
       ghBlessings=data
-        .filter(item=>!item.pull_request&&typeof item.title==='string')
-        .map(item=>item.title.trim().replace(/\s+/g,' ').slice(0,24))
+        .filter(item=>!item.pull_request&&typeof item.title==='string'&&(
+          /^\[祝福\]/.test(item.title.trim())||
+          (Array.isArray(item.labels)&&item.labels.some(l=>l&&l.name===GH_LABEL))
+        ))
+        .map(item=>item.title.trim().replace(/^\[祝福\]\s*/,'').replace(/\s+/g,' ').slice(0,24))
         .filter(Boolean);
       try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
       syncBlessingPool();
@@ -470,8 +473,9 @@
     playBoom(.88);
     engine.burstBlessing(text);
     if(blessGh){
+      const title=`[祝福] ${text}`;
       const body=`🎆 来自 2027 好运咩扭蛋机的烟花祝福：\n\n> ${text}\n\n点击下方 **Submit new issue** 即可永久上墙，让所有人都能看到你的祝福随烟花绽放！`;
-      blessGh.href=`https://github.com/${GH_REPO}/issues/new?labels=${encodeURIComponent(GH_LABEL)}&title=${encodeURIComponent(text)}&body=${encodeURIComponent(body)}`;
+      blessGh.href=`https://github.com/${GH_REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
     }
     if(blessSync)blessSync.hidden=false;
     blessInput.value='';
