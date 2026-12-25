@@ -150,9 +150,11 @@ h1{line-height:1}
 .party-sheep-item:nth-child(4){animation-delay:.24s}
 .party-sheep-item:nth-child(5){animation-delay:.32s}
 .party-sheep-item:nth-child(6){animation-delay:.4s}
-.party-sheep .kitten{width:84px;height:84px;filter:drop-shadow(0 6px 10px #0006)}
+.party-sheep .kitten{width:84px;height:84px;filter:drop-shadow(0 6px 10px #0006);animation:sheepBob 2.6s ease-in-out infinite alternate}
+.party-sheep-item:nth-child(even) .kitten{animation-delay:-1.3s}
 .party-name{font-size:14px;font-weight:800;color:#fff3ca;letter-spacing:.08em;text-shadow:0 1px 4px #2a0402}
 @keyframes sheepPop{from{transform:translateY(24px) scale(.4);opacity:0}to{transform:none;opacity:1}}
+@keyframes sheepBob{from{translate:0 0}to{translate:0 -5px}}
 .party-card h2{margin-top:18px;font:400 clamp(34px,5.6vh,50px)/1.25 var(--head);color:#ffd854;letter-spacing:.03em;text-shadow:0 3px 0 #7a0e06,0 8px 22px #0009}
 .party-sub{margin-top:10px;font-size:clamp(15px,2.2vh,19px);font-weight:700;color:#ffe9ad;letter-spacing:.05em;text-shadow:0 1px 6px #2a0402}
 .party-buttons{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:20px}

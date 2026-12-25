@@ -442,8 +442,9 @@
     if(!ok){
       try{
         const ta=document.createElement('textarea');
-        ta.value=text;ta.style.cssText='position:fixed;opacity:0;pointer-events:none';
-        document.body.append(ta);ta.select();
+        ta.value=text;ta.setAttribute('readonly','');
+        ta.style.cssText='position:fixed;opacity:0;pointer-events:none;left:-9999px';
+        document.body.append(ta);ta.select();ta.setSelectionRange(0,text.length);
         ok=document.execCommand('copy');
         ta.remove();
       }catch{}
@@ -468,7 +469,7 @@
     if(currentId===null||!saveBtn)return;
     saveBtn.disabled=true;saveBtn.textContent='生成中…';
     try{
-      if(document.fonts?.ready)await document.fonts.ready;
+      if(document.fonts?.ready)await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,2500))]);
       if(!spriteImg.complete||!spriteImg.naturalWidth){
         await new Promise((res,rej)=>{
           const done=ok=>{clearTimeout(t);ok?res():rej(new Error('sprite load failed'))};
