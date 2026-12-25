@@ -42,7 +42,7 @@
   try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
   let ghBlessings=[], ghLoaded=false, ghLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
 
-  let music=false, rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, pendingParty=false, resetArmed=false;
+  let music=false, rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, burstTimer, currentId=null, pendingParty=false, resetArmed=false;
   const stage=$('stage'),machine=$('machine'),button=$('spin'),sound=$('music');
   const album=$('album'),sheet=$('overlay'),result=$('result'),collection=$('collection');
   const copyBtn=$('copy'),saveBtn=$('save'),resetBtn=$('reset-album');
@@ -67,7 +67,7 @@
     const track=boomPool[boomIdx++%boomPool.length];
     try{
       track.volume=Math.min(1,volume*(.86+Math.random()*.24));
-      track.currentTime=0;
+      if(track.readyState>0)track.currentTime=0;
       track.play()?.catch(()=>{});
     }catch{}
   }
@@ -123,7 +123,7 @@
         (Array.isArray(item.labels)&&item.labels.some(l=>l&&l.name===GH_LABEL))
       ))
       .map(item=>item.title.trim().replace(/^\[祝福\]\s*/,'').replace(/\s+/g,' ').slice(0,24))
-      .filter(Boolean);
+      .filter(s=>Boolean(s)&&canPublishOnline(s));
   }
   async function loadGitHubBlessings(force=false){
     try{
@@ -172,6 +172,7 @@
     try{
       while(pendingBlessings.length){
         const text=pendingBlessings[0];
+        if(!canPublishOnline(text)){pendingBlessings.shift();savePendingBlessings();continue;}
         try{
           const res=await postBlessingOnce(text);
           if(res.ok){
@@ -300,7 +301,7 @@
     if(!music||document.hidden)return;
     try{
       track.volume=volume;
-      if(fromStart)track.currentTime=0;
+      if(fromStart&&track.readyState>0)track.currentTime=0;
       const playing=track.play();
       playing?.catch(e=>{
         if(e.name==='AbortError'||!music||document.hidden||track!==$('tune'))return;
@@ -346,6 +347,7 @@
     if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
   }
   function openParty(){
+    clearTimeout(burstTimer);
     buildPartySheep();
     loadGitHubBlessings();
     flushPendingBlessings();
@@ -354,6 +356,8 @@
     disarmReset();
     if(sheet.hidden&&party.hidden)focusBefore=document.activeElement;
     sheet.hidden=true;album.hidden=true;result.hidden=true;
+    party.classList.remove('composing','typing');
+    if(blessForm)blessForm.hidden=true;
     stage.setAttribute('inert','');
     party.hidden=false;
     party.scrollTop=0;
@@ -362,6 +366,7 @@
     $('party-again')?.focus({preventScroll:true});
   }
   function closeParty(){
+    clearTimeout(burstTimer);
     engine.stopSky();
     party.hidden=true;
     party.classList.remove('composing','typing');
@@ -397,7 +402,7 @@
     }else{
       $('again').textContent=browse?'下一只':'再扭一次';
       $('again').onclick=browse?()=>{
-        const items=[...found].sort();
+        const items=[...found].sort((a,b)=>a-b);
         prize(items[(items.indexOf(id)+1)%items.length],false,false);
       }:()=>{close(true);spin()};
     }
@@ -410,7 +415,7 @@
   async function copyBlessing(){
     if(currentId===null)return;
     const [name,,title,lines]=cards[currentId];
-    const url=location.protocol.startsWith('http')?'\n'+location.href:'';
+    const url=location.protocol.startsWith('http')?'\n'+location.origin+location.pathname:'';
     const text=`2027 新年好运签 · ${name}（${title}）\n${lines}\n来扭一只属于你的好运咩！${url}`;
     let ok=false;
     try{
@@ -590,7 +595,8 @@
     blessInput.value='';
     if(keyboardOpen){
       blessInput.blur();
-      setTimeout(()=>engine.burstBlessing(text),180);
+      clearTimeout(burstTimer);
+      burstTimer=setTimeout(()=>{if(!party.hidden)engine.burstBlessing(text)},180);
     }else{
       engine.burstBlessing(text);
     }

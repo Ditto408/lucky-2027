@@ -693,7 +693,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       skyCtx.shadowColor=bl.color;skyCtx.shadowBlur=mobSky?12:22;
       skyCtx.lineWidth=mobSky?4:5;skyCtx.strokeStyle='rgba(128,16,8,.88)';
       skyCtx.strokeText(bl.text,0,0,maxTextW);
-      const tg=skyCtx.createLinearGradient(0,-blessFontSize*.5,0,blessFontSize*.5);
+      const tg=skyCtx.createLinearGradient(0,-fs*.5,0,fs*.5);
       tg.addColorStop(0,'#fffef4');tg.addColorStop(.52,'#ffe066');tg.addColorStop(1,'#ff9e2c');
       skyCtx.fillStyle=tg;
       skyCtx.fillText(bl.text,0,0,maxTextW);
