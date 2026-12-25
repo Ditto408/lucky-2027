@@ -30,6 +30,7 @@ function json(req, data, status = 200, extraHeaders = {}) {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
+      "X-Content-Type-Options": "nosniff",
       ...corsHeaders(req),
       ...extraHeaders,
     },
@@ -237,7 +238,7 @@ export default {
         } catch {
           return json(req, { error: "bad_body" }, 400);
         }
-        if (rawText.length > MAX_BODY_BYTES) {
+        if (new TextEncoder().encode(rawText).length > MAX_BODY_BYTES) {
           return json(req, { error: "payload_too_large" }, 413);
         }
 
@@ -304,7 +305,7 @@ export default {
           await caches.default.delete(listCacheKey);
         } catch {}
 
-        return json(req, { ok: true });
+        return json(req, { ok: true }, 200, { "Cache-Control": "no-store" });
       }
 
       return json(req, { error: "method_not_allowed" }, 405);

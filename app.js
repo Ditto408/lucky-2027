@@ -20,6 +20,11 @@
     {bg:['#a8e36a','#5d9a27','#2a4a0f'],card:['#f5ffec','#dff7c2','#bfeb94'],out:'#5d9a27',inner:'#c1e68f',badge:'#5d9a27',title:'#3f7712',titleShadow:'#dcffb8',ray:'rgba(155,227,90,.5)',ink:'#2f5710',foot:'#4a7d1c',dash:'#b7e07f'},
     {bg:['#ff8fb7','#c13a75','#5c1234'],card:['#fff5fa','#ffdcea','#ffbcd6'],out:'#cc3d79',inner:'#ffb8d3',badge:'#cc3d79',title:'#b52260',titleShadow:'#ffd3e4',ray:'rgba(255,155,195,.5)',ink:'#6b1737',foot:'#9e2b5b',dash:'#f3a9c4'}
   ];
+  const defaultBlessings=[
+    '2027 喜气洋洋，暴富暴美','羊年行大运，好事连连来','三阳开泰，万事顺遂','洋洋得意，烦恼全清零',
+    '财运滚滚来，开心每一天','睡个好觉，醒来就有好消息','吉羊送福，平安喜乐','所愿皆成，前程似锦',
+    '好运常伴，健康无忧','2027 稳稳幸福，天天开心'
+  ];
   const key='lucky-sheep-2027.collection.v1', legacyKey='lucky-cat-2027.collection.v1';
   const myBlessKey='lucky-sheep-2027.my-blessings.v1', ghCacheKey='lucky-sheep-2027.gh-blessings.v1';
   const pendingBlessKey='lucky-sheep-2027.pending-blessings.v1';
@@ -115,7 +120,7 @@
   }
   function syncBlessingPool(){
     const merged=[...new Set([...myBlessings,...ghBlessings])];
-    engine.setBlessings(merged);
+    engine.setBlessings(merged.length?merged:defaultBlessings);
   }
   async function fetchGitHubPublicBlessings(){
     const res=await fetchWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
@@ -136,7 +141,8 @@
     try{
       const cached=JSON.parse(localStorage.getItem(ghCacheKey)||'null');
       if(!force&&cached&&Array.isArray(cached.items)&&Date.now()-cached.ts<180000){
-        ghBlessings=cached.items;ghLoaded=true;syncBlessingPool();return;
+        ghBlessings=cached.items.filter(s=>typeof s==='string'&&canPublishOnline(s));
+        ghLoaded=true;syncBlessingPool();return;
       }
     }catch{}
     if((ghLoaded&&!force)||ghLoading)return;
@@ -597,7 +603,7 @@
   async function submitBlessing(e){
     e?.preventDefault();
     if(!blessInput)return;
-    const text=blessInput.value.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\uFEFF]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
+    const text=blessInput.value.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
     if(!text){blessInput.focus();return}
     // 无论是否通过线上审核，发祝福本人始终立刻在本地屏幕与本地池可见
     myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);

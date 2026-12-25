@@ -651,16 +651,22 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     skyCtx.globalAlpha=alpha;
     skyCtx.textAlign='center';skyCtx.textBaseline='middle';
     skyCtx.lineJoin='round';
+    if(bl.featured){
+      const haloR=Math.max(widest*.62,totalH*1.4);
+      const hg=skyCtx.createRadialGradient(0,0,4,0,0,haloR);
+      hg.addColorStop(0,'rgba(255,196,64,.32)');hg.addColorStop(.55,'rgba(255,112,28,.12)');hg.addColorStop(1,'rgba(255,112,28,0)');
+      skyCtx.fillStyle=hg;skyCtx.beginPath();skyCtx.arc(0,0,haloR,0,tau);skyCtx.fill();
+    }
     skyCtx.lineWidth=mobSky?6.5:6;
-    skyCtx.strokeStyle='#6b0a04';
-    skyCtx.shadowColor='rgba(48,2,0,.95)';skyCtx.shadowBlur=mobSky?10:14;skyCtx.shadowOffsetY=2;
+    skyCtx.strokeStyle='#5e0803';
+    skyCtx.shadowColor='rgba(42,2,0,.96)';skyCtx.shadowBlur=mobSky?12:14;skyCtx.shadowOffsetY=2;
     for(let li=0;li<lines.length;li++){
       const ly=(li-(lines.length-1)/2)*lineH;
       skyCtx.strokeText(lines[li],0,ly,maxTextW);
     }
-    skyCtx.shadowColor=bl.featured?'#ffaa00':bl.color;skyCtx.shadowBlur=mobSky?20:24;skyCtx.shadowOffsetY=0;
+    skyCtx.shadowColor=bl.featured?'#ffb000':bl.color;skyCtx.shadowBlur=mobSky?22:24;skyCtx.shadowOffsetY=0;
     const tg=skyCtx.createLinearGradient(0,-totalH/2,0,totalH/2);
-    tg.addColorStop(0,'#ffffff');tg.addColorStop(.5,'#ffe65c');tg.addColorStop(1,'#ff9914');
+    tg.addColorStop(0,'#fffef4');tg.addColorStop(.5,'#ffe866');tg.addColorStop(1,'#ff9d1c');
     skyCtx.fillStyle=tg;
     for(let li=0;li<lines.length;li++){
       const ly=(li-(lines.length-1)/2)*lineH;
@@ -855,6 +861,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     if(document.hidden){
       cancelAnimationFrame(skyFrameId);
     }else{
+      ensureSkySize();
       skyLast=performance.now();
       skyNext=skyLast+800;
       cancelAnimationFrame(skyFrameId);

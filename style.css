@@ -136,7 +136,7 @@ h1{line-height:1}
 .copy:active{transform:translateY(3px)}
 .copy.copied{background:linear-gradient(#fff7c2,#ffd666);border-color:#d07b12;color:#791c14}
 @keyframes card-in{from{opacity:0;translate:0 12px}to{opacity:1;translate:0 0}}
-#sky{position:fixed;inset:0;width:100%;height:100%;height:100dvh;pointer-events:none;z-index:85;background:transparent}
+#sky{position:fixed;inset:0;width:100%;height:100%;height:100dvh;pointer-events:none;z-index:85;background:transparent;transform:translateZ(0)}
 #sky.on{background:radial-gradient(circle at 50% 38%,#5a120ae6,#1c0200f2 82%)}
 #party{position:fixed;inset:0;height:100%;height:100dvh;z-index:90;display:flex;align-items:safe center;justify-content:center;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:manipulation;padding:calc(20px + var(--top)) 16px calc(20px + var(--bottom));background:transparent}
 #party[hidden]{display:none}
@@ -291,8 +291,11 @@ h1{line-height:1}
  .caption{margin-top:1.4dvh}
  .actions{bottom:calc(2% + var(--bottom)*.47)}
  #hero{height:clamp(112px,19dvh,156px)}
- .party-sheep .kitten{width:54px;height:54px}
- .party-card h2{font-size:26px}
+ #party:not(.typing){padding-top:calc(58px + var(--top))}
+ .party-sheep{gap:8px 6px;margin:10px auto 4px}
+ .party-sheep .kitten{width:52px;height:52px}
+ .party-card h2{font-size:25px;margin-top:8px}
+ .party-buttons{margin-top:10px}
 }
 @media(max-height:590px) and (min-width:560px) and (orientation:landscape) {
  .intro{bottom:46%;width:min(40vw,65vh)}
