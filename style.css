@@ -343,13 +343,10 @@ h1{line-height:1}
 @keyframes aura{from{opacity:.68;transform:scale(.96)}to{opacity:1;transform:scale(1.05)}}
 @keyframes bob{from{translate:0 0}to{translate:0 -2.4%}}
 @keyframes secret{from{box-shadow:inset 0 0 0 3px #ffbe63,0 0 0 6px #d94e25,0 0 44px #ffb107}to{box-shadow:inset 0 0 0 3px #ffd27a,0 0 0 6px #e86a2b,0 0 78px #ffc824}}
-@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+@media(hover:hover) and (pointer:fine){
  .intro,.counter{transition:translate .45s cubic-bezier(.2,.8,.25,1)}
  .intro{translate:calc(var(--mx,0)*-7px) calc(var(--my,0)*-4px)}
  .counter{translate:calc(var(--mx,0)*9px) calc(var(--my,0)*5px)}
  #result{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
  .copy:hover{filter:brightness(1.05);transform:translateY(-2px)}
-}
-@media(prefers-reduced-motion:reduce){
- *,*:before,*:after{animation:none!important;transition:none!important}
 }
