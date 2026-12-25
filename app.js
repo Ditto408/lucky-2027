@@ -49,7 +49,7 @@
   try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
   let ghBlessings=[], ghLoaded=false, ghLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
 
-  let music=false, rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, burstTimer, bannerTimer, currentId=null, pendingParty=false, resetArmed=false;
+  let music=false, rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, burstTimer, currentId=null, pendingParty=false, resetArmed=false;
   const stage=$('stage'),machine=$('machine'),button=$('spin'),sound=$('music');
   const album=$('album'),sheet=$('overlay'),result=$('result'),collection=$('collection');
   const copyBtn=$('copy'),saveBtn=$('save'),resetBtn=$('reset-album');
@@ -391,12 +391,9 @@
     blessBanner.classList.remove('show');
     void blessBanner.offsetWidth;
     blessBanner.classList.add('show');
-    clearTimeout(bannerTimer);
-    bannerTimer=setTimeout(()=>{blessBanner.hidden=true;blessBanner.classList.remove('show')},3200);
   }
   function hideBlessBanner(){
     if(!blessBanner)return;
-    clearTimeout(bannerTimer);
     blessBanner.hidden=true;
     blessBanner.classList.remove('show');
   }

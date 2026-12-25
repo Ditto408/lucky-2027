@@ -27,7 +27,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   const crank=machine.querySelector('.crank');
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   let width,height,scale,frameId,serial=0,machineRect;
-  let skyWidth=0,skyHeight=0,skyScale=1,skyFrameId=0,skyActive=false,skyRockets=[],skyBursts=[],skyLast=0,skyNext=0;
+  let skyWidth=0,skyHeight=0,skyScale=1,skyFrameId=0,skyActive=false,skyRockets=[],skyBursts=[],skyLast=0,skyNext=0,stillText='';
 
   // High-DPI backing store for #tank while keeping 956x380 logical physics coordinates.
   const tankScale=Math.min(devicePixelRatio||1,2);
@@ -53,6 +53,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
         skyCanvas.width=Math.round(skyWidth*skyScale);
         skyCanvas.height=Math.round(skyHeight*skyScale);
         skyCtx.setTransform(skyScale,0,0,skyScale,0,0);
+        if(motion.matches&&skyCanvas.classList.contains('on'))drawStillSky(stillText);
       }
     }
     machineRect=machine.getBoundingClientRect();
@@ -301,7 +302,6 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   }
 
   function celebrate(big,theme=0) {
-    if(motion.matches)return;
     const unitSize=Math.min(width,height);
     const palette=prizePalettes[theme]||flakes;
     const flecks=Array.from({length:big?107:54},(_,i)=>{
@@ -309,7 +309,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       return {vx:Math.cos(a)*r,vy:Math.sin(a)*r-height*.35,spin:rand(4,12),color:palette[i%palette.length],size:rand(3,8),delay:rand(0,.18)};
     });
     const groups=Array.from({length:big?9:3},(_,i)=>({x:width*((i%2?.84:.16)+rand(-.09,.09)),y:height*rand(.14,.52),t:.15+i*.29,color:palette[(i*2+1)%palette.length],a:rand(0,4)}));
-    animate(big?3900:2050,s=>{
+    const paint=s=>{
       for(const p of flecks) {
         const a=s-p.delay;
         if(a<0||a>2)continue;
@@ -331,7 +331,14 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
         }
         ctx.restore();
       }
-    });
+    };
+    if(motion.matches){
+      cancelAnimationFrame(frameId);
+      ctx.clearRect(0,0,width,height);
+      paint(1.05);
+      return;
+    }
+    animate(big?3900:2050,paint);
   }
 
   // Full-sky New Year grand finale for #sky:
@@ -396,6 +403,14 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       });
     }
   }
+  function partyBand(){
+    const card=document.querySelector('#party:not([hidden]) .party-card');
+    if(!card||!skyWidth||!skyHeight)return null;
+    const safeTop=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top'))||0;
+    const top=safeTop+10;
+    const bottom=Math.max(top+30,card.getBoundingClientRect().top-8);
+    return [top,bottom];
+  }
   function spawnBlessing(x,y,color,customText,featured=false){
     const text=customText||(blessingPool.length?blessingPool[blessIdx++%blessingPool.length]:'');
     if(!text)return;
@@ -408,14 +423,8 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     let band=null;
     if(featured){
       bx=skyWidth/2;
-      const card=document.querySelector('#party:not([hidden]) .party-card');
-      if(card&&skyWidth&&skyHeight){
-        const safeTop=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top'))||0;
-        const top=safeTop+10;
-        const bottom=Math.max(top+30,card.getBoundingClientRect().top-8);
-        by=(top+bottom)/2;
-        band=[top,bottom];
-      }
+      band=partyBand();
+      if(band)by=(band[0]+band[1])/2;
     }
     if(!featured&&skyBlessings.some(b=>Math.abs(b.x-bx)<130&&Math.abs(b.y-by)<66))return;
     skyBlessings.push({x:bx,y:by,text,color:color||'#ffd854',age:0,life:featured?3.4:2.35,featured,band});
@@ -575,11 +584,128 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
   }
   function burstAt(x,y){
-    if(!skyCanvas||motion.matches)return;
+    if(!skyCanvas)return;
+    if(motion.matches){ensureSkySize();skyCanvas.classList.add('on');drawStillSky();return}
     ensureSkySize();
     if(!skyActive){startSky()}
     spawnSkyBurst(x,y,true,null,true);
     spawnConfettiWave(14);
+  }
+  function wrapBlessing(text,maxChars){
+    const chars=Array.from(String(text||''));
+    if(chars.length<=maxChars)return [chars.join('')];
+    const lines=Math.ceil(chars.length/maxChars),per=Math.ceil(chars.length/lines),out=[];
+    for(let i=0;i<chars.length;i+=per)out.push(chars.slice(i,i+per).join(''));
+    return out;
+  }
+  function drawBlessingText(bl,p,mobSky){
+    const blessFontSize=clamp(Math.round(Math.min(skyWidth,skyHeight)*(mobSky?.056:.044)),20,38);
+    const maxTextW=Math.max(180,skyWidth-36);
+    const pop=bl.age<.24?(0.55+0.53*Math.sin((bl.age/.24)*Math.PI*.62)):1.02-(p-.1)*.04;
+    const alpha=bl.age<.2?bl.age/.2:unit((1-p)*2.2);
+    const lift=p*(mobSky?22:32);
+    const lines=wrapBlessing(bl.text,mobSky?10:12);
+    let fs=bl.featured?Math.round(blessFontSize*1.2):blessFontSize;
+    if(bl.band){
+      const fit=Math.floor((bl.band[1]-bl.band[0]-4)/(lines.length*1.16));
+      fs=Math.max(14,Math.min(fs,fit));
+    }
+    const lineH=fs*1.16,totalH=lineH*lines.length;
+    skyCtx.save();
+    skyCtx.font=`700 ${fs}px Lucky,"PingFang SC","Microsoft YaHei",sans-serif`;
+    const widest=Math.max(...lines.map(line=>Math.min(maxTextW,skyCtx.measureText(line).width)));
+    const drawX=clamp(bl.x,16+widest/2,skyWidth-16-widest/2);
+    const drawY=bl.band
+      ?clamp(bl.y-lift,bl.band[0]+totalH/2,Math.max(bl.band[0]+totalH/2,bl.band[1]-totalH/2))
+      :clamp(bl.y-lift,16+totalH/2,Math.max(16+totalH/2,skyHeight-18-totalH/2));
+    skyCtx.translate(drawX,drawY);
+    skyCtx.scale(pop,pop);
+    skyCtx.globalAlpha=alpha;
+    skyCtx.textAlign='center';skyCtx.textBaseline='middle';
+    skyCtx.shadowColor=bl.color;skyCtx.shadowBlur=mobSky?12:22;
+    skyCtx.lineWidth=mobSky?4:5;skyCtx.strokeStyle='rgba(128,16,8,.88)';skyCtx.lineJoin='round';
+    const tg=skyCtx.createLinearGradient(0,-totalH/2,0,totalH/2);
+    tg.addColorStop(0,'#fffef4');tg.addColorStop(.52,'#ffe066');tg.addColorStop(1,'#ff9e2c');
+    skyCtx.fillStyle=tg;
+    for(let li=0;li<lines.length;li++){
+      const ly=(li-(lines.length-1)/2)*lineH;
+      skyCtx.strokeText(lines[li],0,ly,maxTextW);
+      skyCtx.fillText(lines[li],0,ly,maxTextW);
+    }
+    skyCtx.restore();
+  }
+  function paintStillBurst(c,x,y,R,color,color2,type){
+    const glow=c.createRadialGradient(x,y,0,x,y,R*1.3);
+    glow.addColorStop(0,'rgba(255,250,220,.46)');
+    glow.addColorStop(.45,'rgba(255,190,70,.2)');
+    glow.addColorStop(1,'rgba(255,140,20,0)');
+    c.fillStyle=glow;c.beginPath();c.arc(x,y,R*1.3,0,tau);c.fill();
+    const n=type==='willow'?40:32;
+    c.lineCap='round';
+    for(let i=0;i<n;i++){
+      const a=tau*i/n+rand(-.05,.05);
+      const r1=R*(type==='ring'?.8:i%3===0?.38:i%3===1?.62:.36);
+      const r2=R*(type==='ring'?1:i%3===0?1:i%3===1?.84:.62);
+      c.strokeStyle=i%4===0?'#fff8d6':(i%2?color:color2);
+      c.globalAlpha=type==='ring'?(i%2?.95:.5):(i%3===0?1:.8);
+      c.lineWidth=i%4===0?2.6:1.8;
+      c.beginPath();
+      c.moveTo(x+Math.cos(a)*r1,y+Math.sin(a)*r1);
+      c.lineTo(x+Math.cos(a)*r2,y+Math.sin(a)*r2);
+      c.stroke();
+      c.fillStyle='#fffbdc';
+      star(c,x+Math.cos(a)*r2,y+Math.sin(a)*r2,i%5===0?5.2:2.4);
+    }
+    if(type==='ring'){
+      c.globalAlpha=.85;c.strokeStyle=color;c.lineWidth=2.2;
+      c.beginPath();c.arc(x,y,R*.74,0,tau);c.stroke();
+    }
+    c.globalAlpha=1;
+  }
+  // Static festive frame for prefers-reduced-motion: same blessing text, no motion loop.
+  function drawStillSky(featuredText=''){
+    if(!skyCanvas||!skyCtx)return;
+    ensureSkySize();
+    if(!skyWidth||!skyHeight)return;
+    stillText=featuredText||'';
+    const mob=isMobileSky();
+    skyCtx.clearRect(0,0,skyWidth,skyHeight);
+    skyCtx.save();
+    for(let i=0;i<(mob?24:36);i++){
+      const x=rand(.03,.97)*skyWidth,y=rand(.04,.88)*skyHeight,r=rand(1.8,4.6);
+      skyCtx.globalAlpha=rand(.35,.85);skyCtx.fillStyle='#ffeeb0';star(skyCtx,x,y,r);
+    }
+    skyCtx.restore();
+    const lanternSpots=[[.07,.3],[.93,.34],[.09,.68],[.91,.7]];
+    lanternSpots.forEach(([px,py],i)=>{
+      drawLantern(skyCtx,{x:px*skyWidth,y:py*skyHeight,scale:rand(.8,1.15),char:lanternChars[i%lanternChars.length],flicker:0,phase:0,freq:0},0);
+    });
+    skyCtx.save();
+    skyCtx.globalCompositeOperation='lighter';
+    const R=Math.min(skyWidth,skyHeight);
+    const bursts=mob
+      ?[[.15,.17,.3],[.85,.19,.28],[.1,.47,.24],[.9,.5,.25],[.18,.8,.26],[.82,.83,.27]]
+      :[[.13,.2,.25],[.87,.2,.24],[.08,.5,.2],[.92,.52,.21],[.17,.82,.22],[.83,.84,.23]];
+    const types=['brocade','peony','ring','willow','peony','ring'];
+    bursts.forEach(([px,py,rr],i)=>{
+      paintStillBurst(skyCtx,px*skyWidth,py*skyHeight,R*rr,skyColors[(i*2)%skyColors.length],skyColors[(i*2+3)%skyColors.length],types[i]);
+    });
+    skyCtx.restore();
+    for(let i=0;i<(mob?34:52);i++){
+      const x=rand(.03,.97)*skyWidth,y=rand(.03,.97)*skyHeight,w=rand(6,14),h=rand(4,8);
+      skyCtx.save();skyCtx.translate(x,y);skyCtx.rotate(rand(0,tau));skyCtx.globalAlpha=rand(.55,.95);
+      skyCtx.fillStyle=confettiColors[i%confettiColors.length];
+      skyCtx.fillRect(-w/2,-h/2,i%3===0?w*1.6:w,h);skyCtx.restore();
+    }
+    const staticBless=(text,x,y,color,featured=false,band=null)=>{
+      drawBlessingText({x,y,text,color:color||'#ffd854',age:.9,life:3.6,featured,band},.25,mob);
+    };
+    if(featuredText){
+      let bx=skyWidth/2,by=skyHeight*.15,band=null;
+      const b=partyBand();
+      if(b){band=b;by=(b[0]+b[1])/2}
+      staticBless(featuredText,bx,by,'#ffd854',true,band);
+    }
   }
   function tickSky(now){
     if(!skyActive||!skyCtx||document.hidden)return;
@@ -697,52 +823,11 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
 
     // 3. Glowing New Year blessing blooms rising from featured fireworks
     const mobSky=isMobileSky();
-    const blessFontSize=clamp(Math.round(Math.min(skyWidth,skyHeight)*(mobSky?.056:.044)),20,38);
-    const maxTextW=Math.max(180,skyWidth-36);
-    const wrapBlessing=(text,maxChars)=>{
-      const chars=Array.from(String(text||''));
-      if(chars.length<=maxChars)return [chars.join('')];
-      const lines=Math.ceil(chars.length/maxChars),per=Math.ceil(chars.length/lines),out=[];
-      for(let i=0;i<chars.length;i+=per)out.push(chars.slice(i,i+per).join(''));
-      return out;
-    };
     for(let i=skyBlessings.length-1;i>=0;i--){
       const bl=skyBlessings[i];
       bl.age+=dt;
       if(bl.age>=bl.life){skyBlessings.splice(i,1);continue}
-      const p=bl.age/bl.life;
-      const pop=bl.age<.24?(0.55+0.53*Math.sin((bl.age/.24)*Math.PI*.62)):1.02-(p-.1)*.04;
-      const alpha=bl.age<.2?bl.age/.2:unit((1-p)*2.2);
-      const lift=p*(mobSky?22:32);
-      const lines=wrapBlessing(bl.text,mobSky?10:12);
-      let fs=bl.featured?Math.round(blessFontSize*1.2):blessFontSize;
-      if(bl.band){
-        const fit=Math.floor((bl.band[1]-bl.band[0]-4)/(lines.length*1.16));
-        fs=Math.max(14,Math.min(fs,fit));
-      }
-      const lineH=fs*1.16,totalH=lineH*lines.length;
-      skyCtx.save();
-      skyCtx.font=`700 ${fs}px Lucky,"PingFang SC","Microsoft YaHei",sans-serif`;
-      const widest=Math.max(...lines.map(line=>Math.min(maxTextW,skyCtx.measureText(line).width)));
-      const drawX=clamp(bl.x,16+widest/2,skyWidth-16-widest/2);
-      const drawY=bl.band
-        ?clamp(bl.y-lift,bl.band[0]+totalH/2,Math.max(bl.band[0]+totalH/2,bl.band[1]-totalH/2))
-        :clamp(bl.y-lift,16+totalH/2,Math.max(16+totalH/2,skyHeight-18-totalH/2));
-      skyCtx.translate(drawX,drawY);
-      skyCtx.scale(pop,pop);
-      skyCtx.globalAlpha=alpha;
-      skyCtx.textAlign='center';skyCtx.textBaseline='middle';
-      skyCtx.shadowColor=bl.color;skyCtx.shadowBlur=mobSky?12:22;
-      skyCtx.lineWidth=mobSky?4:5;skyCtx.strokeStyle='rgba(128,16,8,.88)';skyCtx.lineJoin='round';
-      const tg=skyCtx.createLinearGradient(0,-totalH/2,0,totalH/2);
-      tg.addColorStop(0,'#fffef4');tg.addColorStop(.52,'#ffe066');tg.addColorStop(1,'#ff9e2c');
-      skyCtx.fillStyle=tg;
-      for(let li=0;li<lines.length;li++){
-        const ly=(li-(lines.length-1)/2)*lineH;
-        skyCtx.strokeText(lines[li],0,ly,maxTextW);
-        skyCtx.fillText(lines[li],0,ly,maxTextW);
-      }
-      skyCtx.restore();
+      drawBlessingText(bl,bl.age/bl.life,mobSky);
     }
 
     // 4. Near layer: 3D shimmering gold-foil confetti & festive ribbons
@@ -772,7 +857,8 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     if(!skyCanvas)return;
     ensureSkySize();
     skyCanvas.classList.add('on');
-    if(motion.matches){skyActive=false;return}
+    if(motion.matches){skyActive=false;cancelAnimationFrame(skyFrameId);drawStillSky();return}
+    stillText='';
     skyActive=true;skyRockets=[];skyBursts=[];skySparks=[];skyBlessings=[];skyTime=0;fountainLeft=0;
     initSkyAmbience();
     skyLast=performance.now();skyNext=skyLast+900;
@@ -781,19 +867,21 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     skyFrameId=requestAnimationFrame(tickSky);
   }
   function burstSky(){
-    if(!skyCanvas||motion.matches)return;
+    if(!skyCanvas)return;
+    if(motion.matches){ensureSkySize();skyCanvas.classList.add('on');drawStillSky();return}
     if(!skyActive){startSky();return}
     launchSalvo(12,true);
   }
   function burstBlessing(text,withText=true){
-    if(!skyCanvas||motion.matches)return;
+    if(!skyCanvas)return;
+    const clean=String(text||'').trim().slice(0,24);
+    if(motion.matches){ensureSkySize();skyCanvas.classList.add('on');drawStillSky(withText?clean:'');return}
     ensureSkySize();
     if(!skyActive){startSky()}
-    const clean=String(text||'').trim().slice(0,24);
     if(!clean){launchSalvo(12,true);return}
     suppressText=clean;
     clearTimeout(suppressTimer);
-    suppressTimer=setTimeout(()=>{suppressText=''},3000);
+    if(withText)suppressTimer=setTimeout(()=>{suppressText=''},3000);
     // Featured custom blessing bursts at upper-center with twin companion salvos & fountains
     const cx=skyWidth*.5,cy=skyHeight*rand(.15,.23);
     spawnSkyBurst(cx,cy,true,'brocade',false,true);
@@ -817,7 +905,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
   });
   function stopSky(){
-    skyActive=false;fountainLeft=0;suppressText='';clearTimeout(suppressTimer);
+    skyActive=false;fountainLeft=0;suppressText='';stillText='';clearTimeout(suppressTimer);
     cancelAnimationFrame(skyFrameId);
     skyRockets=[];skyBursts=[];skySparks=[];skyLanterns=[];skyConfetti=[];skyDust=[];skyBlessings=[];
     if(skyCanvas){
