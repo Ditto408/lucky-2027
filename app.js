@@ -16,11 +16,27 @@
   const key='lucky-sheep-2027.collection.v1', legacyKey='lucky-cat-2027.collection.v1';
   const myBlessKey='lucky-sheep-2027.my-blessings.v1', ghCacheKey='lucky-sheep-2027.gh-blessings.v1';
   const pendingBlessKey='lucky-sheep-2027.pending-blessings.v1';
+  const urlParams=new URLSearchParams(location.search);
+  const forceReset=urlParams.has('reset')||urlParams.has('fresh');
+  if(forceReset){
+    try{localStorage.removeItem(key);localStorage.removeItem(legacyKey)}catch{}
+    try{
+      urlParams.delete('reset');urlParams.delete('fresh');
+      const qs=urlParams.toString();
+      history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
+    }catch{}
+  }
   let saved={};
   try {saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacyKey)||'{}')||{}}catch{}
   const valid=n=>Number.isInteger(n)&&n>=0&&n<6;
   let found=new Set(Array.isArray(saved.found)?saved.found.filter(valid):[]);
   let bag=Array.isArray(saved.bag)?[...new Set(saved.bag.filter(valid))]:[];
+  let unlockedParty=Boolean(saved.unlockedParty||found.size>=6);
+  // 若上一轮已集齐全部 6 只，再次打开页面时自动开启新一轮（0/6），保留“已解锁烟花”直达入口
+  if(found.size>=6){
+    found=new Set();bag=[];
+    try{localStorage.setItem(key,JSON.stringify({found:[],bag:[],unlockedParty:true}))}catch{}
+  }
   let myBlessings=[], pendingBlessings=[];
   try{const arr=JSON.parse(localStorage.getItem(myBlessKey)||'[]');if(Array.isArray(arr))myBlessings=arr.filter(s=>typeof s==='string'&&s.trim())}catch{}
   try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
@@ -250,7 +266,10 @@
   }
   function disarmReset(){
     clearTimeout(resetTimer);resetArmed=false;
-    if(resetBtn){resetBtn.classList.remove('confirming');resetBtn.textContent='重新集齐'}
+    if(resetBtn){
+      resetBtn.classList.remove('confirming');
+      resetBtn.textContent=(found.size===0&&unlockedParty)?'直接去看烟花':'重新集齐';
+    }
   }
   function update(){
     const n=found.size;
@@ -260,7 +279,10 @@
     $('caption').textContent=n===6?'全员到齐！去图鉴看满城烟花':'集齐 6 只好运咩，解锁满城烟花';
     $('tip').textContent=n===6?'全员到齐！点小羊重温祝福':'已集齐 '+n+' / 6  ·  每轮六只不重复';
     $('back').textContent=n===6?'放烟花':'继续扭';
-    if(resetBtn)resetBtn.hidden=n===0;
+    if(resetBtn){
+      resetBtn.hidden=(n===0&&!unlockedParty);
+      if(!resetArmed)resetBtn.textContent=(n===0&&unlockedParty)?'直接去看烟花':'重新集齐';
+    }
     collection.setAttribute('aria-label','好运咩图鉴，已集齐'+n+'只');
     $('grid').replaceChildren();
     cards.forEach(([name],id)=>{
@@ -603,7 +625,8 @@
     engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
-      try{localStorage.setItem(key,JSON.stringify({found:[...found],bag}))}catch{}
+      if(complete||found.size>=6)unlockedParty=true;
+      try{localStorage.setItem(key,JSON.stringify({found:[...found],bag,unlockedParty}))}catch{}
       update();
       rolling=false;
       button.disabled=machine.disabled=collection.disabled=false;
@@ -618,6 +641,10 @@
   if(copyBtn)copyBtn.onclick=copyBlessing;
   if(saveBtn)saveBtn.onclick=saveCardImage;
   if(resetBtn)resetBtn.onclick=()=>{
+    if(found.size===0&&unlockedParty){
+      openParty();
+      return;
+    }
     if(!resetArmed){
       resetArmed=true;
       resetBtn.classList.add('confirming');
@@ -628,7 +655,7 @@
     }
     disarmReset();
     found=new Set();bag=[];last=undefined;
-    try{localStorage.removeItem(key);localStorage.removeItem(legacyKey)}catch{}
+    try{localStorage.setItem(key,JSON.stringify({found:[],bag:[],unlockedParty}))}catch{}
     update();
     flash('图鉴已重置，重新开始集好运咩吧！');
   };
