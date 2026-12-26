@@ -584,6 +584,45 @@ function fireworkSky(canvas,field,sound){
     return points;
   }
 
+  // Draw the four characters once. The same strokes guide the flying gold dust
+  // and keep fine details legible as the sparks cool on small displays.
+  function greetingSparks(){
+    const ink=document.createElement('canvas');
+    ink.width=800;ink.height=200;
+    const pen=ink.getContext('2d'),dust=[];
+    pen.font='bold 152px KaiTi, "Kaiti SC", STKaiti, Lucky, serif';
+    pen.textAlign='center';pen.textBaseline='middle';
+    const color=pen.createLinearGradient(0,20,0,178);
+    color.addColorStop(0,'#fffced');color.addColorStop(.5,'#ffedab');color.addColorStop(1,'#ffae42');
+    pen.fillStyle=color;
+    for(let i=0;i<4;i++)pen.fillText('羊年大吉'[i],i*200+100,105);
+    const pixels=pen.getImageData(0,0,800,200).data;
+    for(let y=3;y<200;y+=6)for(let x=3;x<800;x+=6){
+      if(pixels[(y*800+x)*4+3]<90)continue;
+      dust.push({x:x-400,y:y-100,slot:Math.floor(x/200)-1.5,
+        delay:rand(0,.32),phase:rand(0,tau),fall:rand(30,170)});
+    }
+    return {ink,dust};
+  }
+
+  // A pair of lower crowns and one high canopy. Vary the launch angle
+  // and depth of each stream so the long, falling tails overlap in layers.
+  function goldenWillows(){
+    const streams=[];
+    for(const side of [-1,1,0]){
+      const count=side?(small?52:84):(small?86:144);
+      for(let i=0;i<count;i++){
+        const a=(i+Math.random())*tau/count;
+        const height=rand(.25,1);
+        const reach=Math.sqrt(1-height*height)*rand(.78,1.16);
+        streams.push({side,at:(side?2:4)+rand(0,.15),phase:rand(0,tau),
+          dx:Math.sin(a)*reach,dy:height*.8+Math.cos(a)*reach*.34,
+          fall:rand(.8,1.22),warm:i%4!==0});
+      }
+    }
+    return streams;
+  }
+
   // Four bars. The actual night track is the conductor when available.
   // Normalised shell positions live inside the clear sky, not the viewport.
   function firstShow(){
@@ -595,10 +634,11 @@ function fireworkSky(canvas,field,sound){
     greeting.textContent='新年快乐';
     field.append(greeting);
     party.classList.add('premiere');
-    field.setAttribute('aria-label','六只小羊齐放烟花，2027 新年快乐，点击放烟花');
+    field.setAttribute('aria-label','六只小羊齐放烟花，羊年大吉，2027 新年快乐，点击放烟花');
     const seconds=60/108;
-    let beat=-.08,origins=[],size=0,dim,slowFrames=0;
-    const points=yearSparks();
+    let beat=-.08,origins=[],size=0,dim,shade,slowFrames=0;
+    const points=yearSparks(),message=greetingSparks();
+    let streams;
     // Fuse the core and halo into one sprite for the dense constellation.
     const flare=document.createElement('canvas');
     flare.width=flare.height=48;
@@ -615,18 +655,17 @@ function fireworkSky(canvas,field,sound){
       shell(at,1-x,y,width,right,from===null?null:5-from,flight);
     }
 
-    // Three pairs of mascots answer each other, then a double crown.
+    // The six mascots launch in pairs, followed by three golden willows.
     pair(0,.17,.52,.91,2,4);
     shell(0,.5,.25,.94,0);
     pair(1,.36,.31,.88,2,3,2);
-    pair(2,.21,.55,1.04,1,4,1);
-    pair(3,.13,.22,.81,0,5,0);
-    shell(4,.5,.39,1.7,0,2,1.6);
-    shell(4.5,.5,.36,.94,5,3,1.1);
-    pair(5,.09,.61,.72,4,2);
-    pair(5.5,.18,.39,.88,3,1);
-    pair(6,.31,.24,.69,2,4);
-    pair(6.5,.43,.19,.53,5,5);
+    pair(1.5,.1,.21,.74,4,1);
+    pair(2,.19,.47,.68,0,0,1);
+    pair(4,.5,.31,.8,5,0,0,2);
+    pair(4.5,.09,.68,.77,1,4);
+    pair(5.5,.14,.16,.74,4,2);
+    pair(6,.09,.38,.76,5,5);
+    pair(6.5,.2,.78,.66,3,1);
 
     // Four comets seed the digits. Keep the middle clear after the reveal.
     for(let i=0;i<4;i++)shell(8,.5,.43,.62,0,[0,2,3,5][i],1.35);
@@ -643,6 +682,7 @@ function fireworkSky(canvas,field,sound){
     shell(15,.5,.39,1.59,0,null,1.3);
 
     function layout(origin){
+      if(!streams)streams=goldenWillows();
       origins=sheep.map((el,i)=>{
         const rect=el.getBoundingClientRect();
         return rect.width?{x:rect.left+rect.width/2-origin.left,y:rect.top+rect.height*.52-origin.top}:
@@ -657,6 +697,8 @@ function fireworkSky(canvas,field,sound){
       const cx=w/2,cy=area.y+area.height*.45;
       dim=c.createRadialGradient(cx,cy,0,cx,cy,size*.68);
       dim.addColorStop(0,'#080930d9');dim.addColorStop(.5,'#0b103899');dim.addColorStop(1,'#11144800');
+      shade=c.createLinearGradient(0,area.y+area.height*.56-size*.22,0,area.y+area.height*.56+size*.22);
+      shade.addColorStop(0,'#11144800');shade.addColorStop(.5,'#080930ab');shade.addColorStop(1,'#11144800');
       greeting.style.fontSize=clamp(size*.078,15,54)+'px';
       greeting.style.top=(area.height*.43+size*.235)+'px';
     }
@@ -692,6 +734,7 @@ function fireworkSky(canvas,field,sound){
       return true;
     }
     function trails(){
+      drawWillows();
       for(const a of cues){
         const age=beat-a.at+a.flight;
         if(a.at===0||age<0||age>=a.flight)continue;
@@ -736,8 +779,77 @@ function fireworkSky(canvas,field,sound){
         }
       }
     }
+    function drawWillows(){
+      if(beat<2||beat>9.6)return;
+      const radius=Math.min(w*.4,area.height*.41);
+      const unitSize=clamp(radius/160,.72,1.7);
+      for(let i=0;i<streams.length;i+=lightLoad?2:1){
+        const p=streams[i],t=(beat-p.at)*seconds;
+        if(t<0||t>=3)continue;
+        const x=w*(.5+p.side*.31),y=area.y+area.height*(p.side ? .47:.31);
+        const r=radius*(p.side ? .79:1.17);
+        const alpha=unit((3-t)*.82)*(.75+.25*Math.sin(t*14+p.phase));
+        const trail=p.warm?'#ffac3c':ivory;
+        c.strokeStyle=trail;c.fillStyle=ivory;
+        c.globalAlpha=.76*alpha;c.lineWidth=unitSize*(1.15-t*.19);
+        c.beginPath();
+        const segments=lightLoad?5:9;
+        for(let k=0;k<=segments;k++){
+          const u=Math.max(0,t-k*.79/segments);
+          const reach=1-Math.exp(-u*2.25);
+          const px=x+r*(p.dx*reach+.009*u*u);
+          const py=y+r*(p.fall*u*u*.21-p.dy*reach);
+          c.lineTo(px,py);
+          if(k===0){
+            const s=unitSize*7.4;
+            c.drawImage(glow(trail),px-s,py-s,s*2,s*2);
+            c.fillRect(px-unitSize*.6,py-unitSize*.6,unitSize*1.2,unitSize*1.2);
+          }else if(Math.cos(k*9+t*29+p.phase)>.1){
+            c.fillRect(px+Math.sin(k*p.phase)*unitSize*1.7,py,unitSize*1.28,unitSize*1.7);
+            if(!lightLoad&&k%3===1){
+              const s=unitSize*4.5;
+              c.drawImage(glow(gold),px-s,py-s,s*2,s*2);
+            }
+          }
+        }
+        c.stroke();
+      }
+    }
+    function drawGreeting(){
+      if(beat<3.7)return;
+      const cx=w/2,cy=area.y+area.height*.56;
+      const span=size*.88,scale=span/800;
+      const fade=unit((beat-3.7)*1.2)*unit(8-beat);
+      c.save();
+      c.globalAlpha=fade;
+      c.fillStyle=shade;c.fillRect(0,0,w,h);
+      for(let i=0;i<4;i++){
+        const t=unit((beat-4-i*.22)*1.5);
+        c.globalAlpha=t*unit((7.25-beat)*3);
+        c.drawImage(message.ink,200*i,0,200,200,cx+(i-2)*span/4,cy-span/8,span/4,span/4);
+      }
+      c.globalCompositeOperation='lighter';
+      c.fillStyle=ivory;
+      for(let i=0;i<message.dust.length;i+=lightLoad?2:1){
+        const p=message.dust[i];
+        const t=unit((beat-3.7-(p.slot+1.5)*.22-p.delay)*1.25);
+        if(!t)continue;
+        const rise=(1-t)**3,fold=unit((beat-6.9-p.delay)/(1.1-p.delay))**2;
+        const x=cx+scale*p.x*(1-rise-fold)+p.slot*(span*rise+size*fold)/4;
+        const y=cy+scale*(p.y*(1-rise-fold)+rise*p.fall)-area.height*.13*fold
+          -scale*p.fall*Math.sin(fold*Math.PI);
+        const twinkle=.5+.5*Math.sin(beat*7+p.phase);
+        const r=Math.max(.46,scale)*(5+twinkle*6);
+        c.globalAlpha=unit(t*4)*unit((8-beat)*5)*(.36+twinkle*.64);
+        c.drawImage(flare,x-r,y-r,r*2,r*2);
+        if(twinkle>.92&&p.delay<.04){
+          c.fillRect(x-r,y-.5,r*2,1);c.fillRect(x-.5,y-r*1.4,1,r*2.8);
+        }
+      }
+      c.restore();
+    }
     function lettering(){
-      if(beat<8)return;
+      if(beat<8){drawGreeting();return}
       const cx=w/2,cy=area.y+area.height*.43;
       const reveal=unit((beat-8)/1.5),scatter=unit((beat-14.15)/1.85);
       const fade=unit((16-beat)*.86);

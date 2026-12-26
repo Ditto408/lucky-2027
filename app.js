@@ -89,15 +89,20 @@
     pureDigits:/^\d{6,}$/,
     meaningful:/[\p{L}\p{N}\p{Extended_Pictographic}]/u
   };
-  function canPublishOnline(text){
-    if(!text||modRules.zalgo.test(text))return false;
+  function publishNotice(text){
+    const privateOnly='这条祝福仅自己可见';
+    if(!text||modRules.zalgo.test(text))return privateOnly;
     const norm=text.normalize('NFKC').toLowerCase();
     const compact=norm.replace(/[^\p{Script=Han}a-z0-9]/gu,'');
     const digitCompact=norm.replace(/[\uFE0E\uFE0F\u20E3]/g,'').replace(/[零〇一二三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖]/g,ch=>zhDigitMap[ch]||ch).replace(/[^\d]/g,'');
-    if(!modRules.meaningful.test(norm)||modRules.repeatChar.test(norm)||modRules.repeatPair.test(compact)||modRules.pureDigits.test(compact))return false;
-    if(modRules.xss.test(norm)||modRules.url.test(norm)||modRules.contact.test(digitCompact)||modRules.social.test(norm))return false;
-    if(modRules.spam.test(compact)||modRules.abuseZh.test(compact)||modRules.abuseEn.test(norm))return false;
-    return true;
+    if(modRules.pureDigits.test(compact))return '纯数字达到 6 位，仅自己可见';
+    if(modRules.repeatChar.test(norm)||modRules.repeatPair.test(compact))return '重复内容过多，仅自己可见';
+    if(modRules.url.test(norm)||modRules.contact.test(digitCompact)||modRules.social.test(norm))return '含链接或联系方式，仅自己可见';
+    if(!modRules.meaningful.test(norm)||modRules.xss.test(norm)||modRules.spam.test(compact)||modRules.abuseZh.test(compact)||modRules.abuseEn.test(norm))return privateOnly;
+    return '';
+  }
+  function canPublishOnline(text){
+    return !publishNotice(text);
   }
   async function fetchWithTimeout(url,init={},ms=8000){
     const ac=typeof AbortController!=='undefined'?new AbortController():null;
@@ -639,10 +644,13 @@
     }
   }
 
+  function cleanWish(){
+    return blessInput.value.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
+  }
   async function submitBlessing(e){
     e?.preventDefault();
     if(!blessInput)return;
-    const text=blessInput.value.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
+    const text=cleanWish();
     if(!text){blessInput.focus();return}
     // 无论是否通过线上审核，发祝福本人始终立刻在本地屏幕与本地池可见
     myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);
@@ -660,7 +668,8 @@
     function report(message){
       if(revision===messageRevision&&!party.hidden)$('sent').textContent=message;
     }
-    if(!canPublishOnline(text)||!BLESSING_API){report('已在本机绽放，未公开');return}
+    const notice=publishNotice(text);
+    if(notice||!BLESSING_API){report(notice||'已在本机绽放，未公开');return}
     const now=Date.now();
     if(lastSubmit.text===text&&now-lastSubmit.ts<3000){
       report('已再次绽放，不重复发布');
@@ -744,9 +753,13 @@
     else{close();spin()}
   };
 
+  const hint=$('bless-hint'),publicHint=hint.textContent;
   function updateInput(){
+    const text=cleanWish(),notice=text&&publishNotice(text);
     $('remaining').textContent=blessInput.value.length+'/'+blessInput.maxLength;
-    $('bless-send').disabled=!blessInput.value.trim();
+    $('bless-send').disabled=!text;
+    blessForm.classList.toggle('local-only',!!notice);
+    if(hint.textContent!==(notice||publicHint))hint.textContent=notice||publicHint;
   }
   // Mobile browsers can shrink the visual viewport without changing 100dvh.
   function fitKeyboard(){

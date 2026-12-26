@@ -1,13 +1,13 @@
-// One mix for both screens. Create the audio context only inside the speaker tap.
+// Sound is selected by default, but stays idle until a spin or an explicit unmute.
 function gameSound(controls){
   const Context=window.AudioContext||window.webkitAudioContext;
   const buffers=new Map(),effects=new Set(),tails=new Set();
   const path=name=>'./assets/'+name+'.mp3';
   const beatSeconds=60/108,lead=.045;
-  let enabled=false,away=false,writing=false,scene='clouds';
+  let enabled=true,started=false,away=false,writing=false,scene='clouds';
   let ctx,bed,track,room,restoreTimer,request=0;
   let showClock=null,mediaPlaying=false,mediaBeatOffset=0;
-  const audible=()=>enabled&&!away&&!document.hidden;
+  const audible=()=>enabled&&started&&!away&&!document.hidden;
 
   // The show can run silently while a WebView unlocks or the track decodes.
   function showOffset(){
@@ -172,9 +172,9 @@ function gameSound(controls){
     score();
     if(ctx){load('turn');load('bloom')}
   }
-  function toggle(){
-    enabled=!enabled;
-    if(enabled&&!ctx&&Context&&window.fetch){
+  function activate(){
+    started=true;
+    if(!ctx&&Context&&window.fetch){
       try{
         ctx=new Context();
         bed=ctx.createGain();
@@ -189,12 +189,17 @@ function gameSound(controls){
         };
       }catch{ctx=null;bed=null}
     }
+    sync();
+  }
+  function toggle(){
+    enabled=!enabled;
     for(const control of controls){
       control.setAttribute('aria-pressed',String(enabled));
       control.title=(enabled?'关闭':'打开')+'音乐和音效';
       control.setAttribute('aria-label',control.title);
     }
-    sync();
+    if(enabled)activate();
+    else sync();
   }
   for(const control of controls)control.onclick=toggle;
   window.addEventListener('pagehide',()=>{away=true;sync()});
@@ -222,7 +227,12 @@ function gameSound(controls){
     },
     nightBeat,
     composing(on){writing=on;mix()},
-    turn(){if(audible()){mix(true);cue('turn',1.25)}},
+    turn(){
+      if(!enabled||away||document.hidden)return;
+      if(!started)activate();
+      mix(true);
+      cue('turn',1.25);
+    },
     bloom(level){cue('bloom',level*(.9+Math.random()*.18))}
   };
 }

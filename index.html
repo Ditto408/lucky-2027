@@ -18,11 +18,11 @@
   <link rel="preload" href="./assets/machine.webp" as="image">
   <link rel="preload" href="./assets/logotype.webp" as="image">
   <link rel="preload" href="./assets/cats.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=55">
+  <link rel="stylesheet" href="./style.css?v=57">
   <script defer src="./capsules.js?v=49"></script>
-  <script defer src="./sky.js?v=56"></script>
-  <script defer src="./sound.js?v=56"></script>
-  <script defer src="./app.js?v=55"></script>
+  <script defer src="./sky.js?v=57"></script>
+  <script defer src="./sound.js?v=57"></script>
+  <script defer src="./app.js?v=57"></script>
 </head>
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -92,7 +92,7 @@
         <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#book"/></svg>
         <span>图鉴</span><b id="count">0/6</b>
       </button>
-      <button class="music tool" id="music" aria-label="打开音乐和音效" title="打开音乐和音效" aria-pressed="false">
+      <button class="music tool" id="music" aria-label="关闭音乐和音效" title="关闭音乐和音效" aria-pressed="true">
         <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <use href="#speaker"/>
           <g class="slash"><path d="M5 5l26 26" stroke="#fff4ca" stroke-width="6"/><path d="M5 5l26 26" stroke="#ce291d"/></g>
@@ -176,7 +176,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg>
       </button>
       <h2 id="party-title"><span>2027</span> 新年快乐</h2>
-      <button class="music night-tool" id="party-music" type="button" aria-label="打开音乐和音效" title="打开音乐和音效" aria-pressed="false">
+      <button class="music night-tool" id="party-music" type="button" aria-label="关闭音乐和音效" title="关闭音乐和音效" aria-pressed="true">
         <svg viewBox="0 0 36 36" aria-hidden="true"><use href="#speaker"/><path class="slash" d="M5 5l26 26" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
       </button>
     </header>
@@ -191,7 +191,7 @@
           <span id="remaining">0/20</span>
           <button id="bless-send" class="bless-send" type="submit" disabled>发射</button>
         </div>
-        <p id="bless-hint">你的祝福大家都能看到，请别写个人信息哦</p>
+        <p id="bless-hint" aria-live="polite">你的祝福大家都能看到，请别写个人信息哦</p>
         <button id="cancel-bless" type="button">收起</button>
       </form>
       <p id="sent" role="status"></p>
