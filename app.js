@@ -47,9 +47,10 @@
   try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
   let ghBlessings=[], ghLoaded=false, ghLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
 
-  let music=false, rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, resetArmed=false;
+  let rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, resetArmed=false;
   let cardRevision=0, messageRevision=0;
-  const stage=$('stage'),machine=$('machine'),button=$('spin'),sound=$('music');
+  const stage=$('stage'),machine=$('machine'),button=$('spin');
+  const sound=window.gameSound?.([$('music'),$('party-music')]);
   const album=$('album'),sheet=$('overlay'),result=$('result'),collection=$('collection');
   const copyBtn=$('copy'),saveBtn=$('save'),resetBtn=$('reset-album');
   const copyLabel=copyBtn.querySelector('span'),saveLabel=saveBtn.querySelector('span');
@@ -70,20 +71,6 @@
   function haptic(pattern){
     if(!document.hidden&&navigator.vibrate)try{navigator.vibrate(pattern)}catch{}
   }
-  // 4-channel fireworks audio pool so rapid sky clicks & blessing launches overlap cleanly.
-  const boomPool=[$('boom'),...Array.from({length:3},()=>new Audio('./assets/bloom.mp3'))];
-  boomPool.forEach(a=>{a.preload='none';a.playsInline=true});
-  let boomIdx=0;
-  function playBoom(volume=.72){
-    if(!music||document.hidden)return;
-    const track=boomPool[boomIdx++%boomPool.length];
-    try{
-      track.volume=Math.min(1,volume*(.86+Math.random()*.24));
-      if(track.readyState>0)track.currentTime=0;
-      track.play()?.catch(()=>{});
-    }catch{}
-  }
-
   function savePendingBlessings(){
     try{localStorage.setItem(pendingBlessKey,JSON.stringify(pendingBlessings))}catch{}
   }
@@ -245,7 +232,6 @@
     });
   }
 
-  const audios=[$('turn'),...boomPool];
   function flash(text){
     clearTimeout(timer);$('status').textContent=text;
     timer=setTimeout(()=>{$('status').textContent=''},2400);
@@ -297,7 +283,7 @@
     mascot.title=cards[id][0];
     mascot.append(sheep(id));
     mascot.onclick=()=>{
-      haptic(12);playBoom(.7);
+      haptic(12);sound?.bloom(.7);
       sky.cheer(id,cards[id][0],sheepWishes[id],mascot);
       mascot.classList.remove('cheering');
       void mascot.offsetWidth;
@@ -328,6 +314,7 @@
   function update(){
     const n=found.size;
     if(n>=5||unlockedParty){
+      sound?.prepareNight();
       const src=matchMedia('(max-aspect-ratio:1/1)').matches?'assets/night-tall.webp':'assets/night-wide.webp';
       if(nightClouds.getAttribute('src')!==src)nightClouds.src=src;
     }
@@ -353,34 +340,6 @@
       item.setAttribute('aria-label',got?'查看'+name+'的祝福':kind+'，未收集');
     });
   }
-  function playTurn(){
-    if(!music||document.hidden)return;
-    const track=$('turn');
-    try{
-      track.volume=.86;
-      if(track.readyState>0)track.currentTime=0;
-      track.play()?.catch(()=>{});
-    }catch{}
-  }
-  function silence(){audios.forEach(a=>a.pause())}
-  function toggle(next){
-    music=next;
-    for(const control of [sound,$('party-music')]){
-      control.setAttribute('aria-pressed',String(music));
-      control.setAttribute('aria-label',music?'关闭音效':'打开音效');
-    }
-    if(!music){silence();return}
-    for(const a of audios){
-      if(a.readyState===0){a.preload='auto';a.load()}
-      if(!a._unlocked){
-        a._unlocked=true;
-        try{a.muted=true;a.play()?.then(()=>{a.pause();if(a.readyState>0)a.currentTime=0;a.muted=false}).catch(()=>{a.muted=false;a._unlocked=false})}catch{a.muted=false;a._unlocked=false}
-      }
-    }
-  }
-  sound.onclick=$('party-music').onclick=()=>toggle(!music);
-  window.addEventListener('pagehide',silence);
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)silence()});
   function show(panel,origin){
     if(sheet.hidden&&party.hidden)focusBefore=origin||document.activeElement;
     stage.setAttribute('inert','');
@@ -419,8 +378,9 @@
     stage.hidden=true;
     themeColor.content='#0d1240';
     party.hidden=false;
+    sound?.night(true);
     party.scrollTop=0;
-    playBoom(.82);
+    sound?.bloom(.82);
     sky.startSky();
     $('party-again')?.focus({preventScroll:true});
   }
@@ -430,6 +390,7 @@
     themeColor.content=dayColor;
     stage.hidden=false;
     party.hidden=true;
+    sound?.night(false);
     setComposing(false);
     $('status').textContent='';
     stage.removeAttribute('inert');
@@ -443,7 +404,7 @@
     saveBtn?.focus({preventScroll:true});
   }
   function fireworks(big,theme) {
-    playBoom(big?.8:.68);engine.celebrate(big,theme);
+    sound?.bloom(big?.8:.68);engine.celebrate(big,theme);
   }
   function book(e){engine.stop();resetActionButtons();$('status').textContent='';show(album,e.currentTarget)}
   function prize(id,fresh,complete=false,origin){
@@ -683,7 +644,7 @@
     try{localStorage.setItem(myBlessKey,JSON.stringify(myBlessings))}catch{}
     syncBlessingPool();
     haptic(15);
-    playBoom(.88);
+    sound?.bloom(.88);
     blessInput.value='';
     setComposing(false);
     $('party-again').focus({preventScroll:true});
@@ -738,7 +699,7 @@
     machine.setAttribute('aria-busy','true');
     $('cta').textContent='转运中';
     haptic(18);
-    playTurn();
+    sound?.turn();
     engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
@@ -793,6 +754,7 @@
   }
   function setComposing(active){
     blessForm.hidden=!active;
+    sound?.composing(active);
     $('party-again').hidden=active;
     party.classList.toggle('composing',active);
     if(active){
@@ -815,7 +777,7 @@
   $('party-close').onclick=closeParty;
   $('night-sky').onclick=e=>{
     haptic(10);
-    playBoom(.68);
+    sound?.bloom(.68);
     if(e.detail===0&&!e.clientX&&!e.clientY)sky.burstSky();
     else{
       const rect=$('sky').getBoundingClientRect();

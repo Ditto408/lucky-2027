@@ -21,7 +21,8 @@
   <link rel="stylesheet" href="./style.css?v=52">
   <script defer src="./capsules.js?v=49"></script>
   <script defer src="./sky.js?v=52"></script>
-  <script defer src="./app.js?v=53"></script>
+  <script defer src="./sound.js?v=54"></script>
+  <script defer src="./app.js?v=54"></script>
 </head>
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -86,12 +87,12 @@
     <div class="bank" aria-hidden="true"></div>
     <div class="drift" aria-hidden="true"></div>
     <div class="motes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <nav aria-label="图鉴与音效">
+    <nav aria-label="图鉴与声音">
       <button class="collection tool" id="collection" aria-label="打开好运咩图鉴">
         <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#book"/></svg>
         <span>图鉴</span><b id="count">0/6</b>
       </button>
-      <button class="music tool" id="music" aria-label="打开音效" aria-pressed="false">
+      <button class="music tool" id="music" aria-label="打开音乐和音效" title="打开音乐和音效" aria-pressed="false">
         <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <use href="#speaker"/>
           <g class="slash"><path d="M5 5l26 26" stroke="#fff4ca" stroke-width="6"/><path d="M5 5l26 26" stroke="#ce291d"/></g>
@@ -175,7 +176,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg>
       </button>
       <h2 id="party-title"><span>2027</span> 新年快乐</h2>
-      <button class="music night-tool" id="party-music" type="button" aria-label="打开音效" aria-pressed="false">
+      <button class="music night-tool" id="party-music" type="button" aria-label="打开音乐和音效" title="打开音乐和音效" aria-pressed="false">
         <svg viewBox="0 0 36 36" aria-hidden="true"><use href="#speaker"/><path class="slash" d="M5 5l26 26" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
       </button>
     </header>
@@ -203,7 +204,5 @@
       <p class="poster-tip">长按上方图片即可保存或转发给好友</p>
     </div>
   </div>
-  <audio preload="none" id="turn" src="./assets/turn.mp3" playsinline></audio>
-  <audio preload="none" id="boom" src="./assets/bloom.mp3" playsinline></audio>
 </body>
 </html>
