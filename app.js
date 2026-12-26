@@ -62,6 +62,9 @@
   const engine=toyEngine(machine,$('tank'),$('effects'));
   const sky=fireworkSky($('sky'),$('night-sky'),sound);
   const nightClouds=new Image();
+  // History stores only which screen is open. A fresh document never
+  // inherits a collection or an unlocked screen from a previous visit.
+  const visit=performance.timeOrigin||Date.now();
 
   // Preload and decode sprite sheet ahead of the first draw and poster export.
   const spriteImg=new Image();
@@ -369,6 +372,16 @@
     if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
   }
   function openParty(){
+    if(!unlockedParty||!party.hidden)return;
+    try{history.pushState({fireworks:visit},'')}catch{}
+    showParty();
+  }
+  function playSky(premiere){
+    sky.startSky(premiere);
+    sound?.night(true,premiere,sky.showBeat);
+    if(!premiere)sound?.bloom(.82);
+  }
+  function showParty(){
     if(posterModal&&!posterModal.hidden){posterModal.hidden=true;posterImg?.removeAttribute('src');sheet?.removeAttribute('inert')}
     loadGitHubBlessings();
     flushPendingBlessings();
@@ -389,10 +402,21 @@
     const premiere=premierePending;
     premierePending=false;
     party.scrollTop=0;
-    sky.startSky(premiere);
-    sound?.night(true,premiere,sky.showBeat);
-    if(!premiere)sound?.bloom(.82);
+    playSky(premiere);
     $('party-again')?.focus({preventScroll:true});
+  }
+  $('party-replay').onclick=()=>{
+    if(party.hidden||!blessForm.hidden||sky.showBeat()!==null)return;
+    messageRevision++;
+    $('sent').textContent='';
+    $('night-sky').focus({preventScroll:true});
+    haptic(12);
+    playSky(true);
+  };
+  function leaveParty(){
+    closeParty();
+    // Keep the in-page arrow usable even if an embedded browser blocks history.
+    try{if(history.state?.fireworks===visit)history.back()}catch{}
   }
   function closeParty(){
     messageRevision++;
@@ -794,7 +818,7 @@
   };
   blessInput.addEventListener('input',updateInput);
   blessForm.addEventListener('submit',submitBlessing);
-  $('party-close').onclick=closeParty;
+  $('party-close').onclick=leaveParty;
   $('night-sky').onclick=e=>{
     haptic(10);
     sound?.bloom(.68);
@@ -821,7 +845,7 @@
     if(e.isComposing)return;
     if(e.key==='Escape'){
       if(!blessForm.hidden)$('cancel-bless').click();
-      else if(!party.hidden)closeParty();
+      else if(!party.hidden)leaveParty();
       else close();
       return;
     }
@@ -834,16 +858,11 @@
     else if(!e.shiftKey && document.activeElement===z){e.preventDefault();a.focus()}
   });
   window.addEventListener('online',()=>{flushPendingBlessings();if(!party.hidden)loadGitHubBlessings(true)});
-  // A back/forward cache restore skips startup. Switching apps or closing
-  // an in-game dialog should keep the current round intact.
-  window.addEventListener('pageshow',event=>{
-    if(!event.persisted)return;
-    focusBefore=null;
-    if(!party.hidden)closeParty();
-    close();
-    finishSpin();
-    unlockedParty=false;
-    resetRound();
+  // Same-document navigation and cache restores keep this round in memory.
+  window.addEventListener('popstate',event=>{
+    if(event.state?.fireworks===visit&&unlockedParty){
+      if(party.hidden&&!rolling)showParty();
+    }else if(!party.hidden)closeParty();
   });
   update();
   flushPendingBlessings();

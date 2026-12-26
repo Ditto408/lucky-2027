@@ -18,11 +18,11 @@
   <link rel="preload" href="./assets/machine.webp" as="image">
   <link rel="preload" href="./assets/logotype.webp" as="image">
   <link rel="preload" href="./assets/cats.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=57">
+  <link rel="stylesheet" href="./style.css?v=58">
   <script defer src="./capsules.js?v=49"></script>
-  <script defer src="./sky.js?v=57"></script>
-  <script defer src="./sound.js?v=57"></script>
-  <script defer src="./app.js?v=57"></script>
+  <script defer src="./sky.js?v=58"></script>
+  <script defer src="./sound.js?v=58"></script>
+  <script defer src="./app.js?v=58"></script>
 </head>
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -183,7 +183,12 @@
     <button id="night-sky" aria-label="在夜空中放烟花" type="button"></button>
     <div class="party-card">
       <div class="party-sheep" id="party-sheep" role="group" aria-label="点小羊，收专属烟花祝福"></div>
-      <p class="party-sub">点夜空放烟花<span> · 点小羊接祝福</span></p>
+      <div class="party-sub">
+        <p>点夜空放烟花<span> · 点小羊接祝福</span></p>
+        <button id="party-replay" type="button" aria-label="再看一次烟花秀">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10a8.5 8.5 0 1 1 1.7 7.6M4 4v6h6"/></svg>再看一次
+        </button>
+      </div>
       <button id="party-again" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-8-7 18-3-7Z"/><path d="M11 14 21 3"/></svg>写祝福</button>
       <form id="bless-form" class="bless-form" hidden>
         <div class="bless-row">

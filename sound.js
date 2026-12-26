@@ -86,6 +86,14 @@ function gameSound(controls){
     param.setValueAtTime(value,at);
     param.setTargetAtTime(level,at,time);
   }
+  function fadeTrack(duration){
+    const now=ctx.currentTime,old=track.source;
+    fade(track.gain,0,now,duration/5);
+    tails.add(old);
+    old.onended=()=>tails.delete(old);
+    old.stop(now+duration);
+    track=null;
+  }
   function mix(duck=false){
     const level=writing ? .48 : .83;
     if(room){
@@ -114,18 +122,13 @@ function gameSound(controls){
     // The premiere follows its own clock. Other changes wait for an eighth note.
     const now=ctx.currentTime,step=beatSeconds/2,offset=showOffset()??0;
     const start=track&&!showClock?track.start+Math.ceil((now-track.start)/step)*step:now;
-    if(track){
-      fade(track.gain,0,now,.18);
-      const old=track.source;
-      tails.add(old);
-      old.onended=()=>tails.delete(old);
-      old.stop(now+.95);
-    }
+    const crossfade=!!track;
+    if(track)fadeTrack(.95);
     const source=ctx.createBufferSource(),channel=ctx.createGain();
     source.buffer=buffer;
     source.loop=true;
     channel.gain.value=0;
-    channel.gain.setTargetAtTime(1,start,track ? .14 : .08);
+    channel.gain.setTargetAtTime(1,start,crossfade ? .14 : .08);
     source.connect(channel);
     channel.connect(bed);
     source.start(start,offset);
@@ -152,15 +155,18 @@ function gameSound(controls){
   function wake(){
     if(audible()&&ctx&&ctx.state!=='running')ctx.resume().catch(()=>{});
   }
+  function clearEffects(){
+    for(const effect of effects){
+      if(effect.stop)effect.stop();else effect.pause();
+    }
+    effects.clear();
+    for(const old of tails)old.stop();
+    tails.clear();
+  }
   function sync(){
     if(!audible()){
       request++;
-      for(const effect of effects){
-        if(effect.stop)effect.stop();else effect.pause();
-      }
-      effects.clear();
-      for(const old of tails)old.stop();
-      tails.clear();
+      clearEffects();
       // A slow scene change may still be waiting for the next MP3.
       if(track&&(track.name!==scene||showOffset()!==null))stopTrack();
       room?.pause();
@@ -204,7 +210,7 @@ function gameSound(controls){
   for(const control of controls)control.onclick=toggle;
   window.addEventListener('pagehide',()=>{away=true;sync()});
   window.addEventListener('pageshow',()=>{
-    // Let a cached page reset to the day scene before resuming its audio.
+    // Let the restored screen resume its clock first.
     if(away)setTimeout(()=>{away=false;sync()},0);
   });
   document.addEventListener('visibilitychange',sync);
@@ -220,7 +226,8 @@ function gameSound(controls){
       scene=on?'stars':'clouds';
       showClock=on&&premiere?(getBeat||(()=>null)):null;
       if(showClock){
-        if(track?.name==='stars')stopTrack();
+        clearEffects();
+        if(track?.name==='stars')fadeTrack(.09);
         if(room?.dataset.track==='stars'){room.pause();room.currentTime=0}
       }
       sync();
