@@ -610,7 +610,8 @@ h1{line-height:1;font-size:0}
 }
 @media(max-aspect-ratio:1/1){
   #party .bank{background-image:linear-gradient(transparent 35%,#0b113749 78%,#0b113785),url(assets/night-tall.webp);height:40%}
-  .sky-wish{width:96%;top:51%;--wish-size:clamp(24px,min(7.4vw,4.6 * var(--u)),54px)}
+  /* Keep all six short wishes on one line, including on 320px phones. */
+  .sky-wish{width:96%;top:51%;--wish-size:clamp(21px,min(6.85vw,4.6 * var(--u)),54px)}
   .party-card{width:min(100%,600px)}
 }
 @media(max-height:565px){
@@ -622,7 +623,7 @@ h1{line-height:1;font-size:0}
   #sent:not(:empty){margin-top:12px}
 }
 @media(max-height:565px) and (orientation:portrait){
-  .sky-wish{width:95%;--wish-size:clamp(20px,7vw,30px)}
+  .sky-wish{width:95%;--wish-size:clamp(20px,6.85vw,30px)}
 }
 /* A soft keyboard may leave less space than the layout viewport reports. */
 #party.composing{container-type:size;overflow:auto;overscroll-behavior:contain}
