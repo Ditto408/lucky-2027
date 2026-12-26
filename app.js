@@ -21,7 +21,7 @@
     {bg:['#ff8fb7','#c13a75','#5c1234'],card:['#fff5fa','#ffdcea','#ffbcd6'],out:'#cc3d79',inner:'#ffb8d3',badge:'#cc3d79',title:'#b52260',titleShadow:'#ffd3e4',ray:'rgba(255,155,195,.5)',ink:'#6b1737',foot:'#9e2b5b',dash:'#f3a9c4'}
   ];
   const defaultBlessings=[
-    '2027 喜气洋洋，暴富暴美','羊年行大运，好事连连来','三阳开泰，万事顺遂','洋洋得意，烦恼全清零',
+    '好事正在赶来的路上','羊年行大运，好事连连来','三阳开泰，万事顺遂','洋洋得意，烦恼全清零',
     '财运滚滚来，开心每一天','睡个好觉，醒来就有好消息','吉羊送福，平安喜乐','所愿皆成，前程似锦',
     '好运常伴，健康无忧','2027 稳稳幸福，天天开心'
   ];
@@ -69,7 +69,7 @@
   const themeColor=document.querySelector('meta[name="theme-color"]');
   const dayColor=themeColor.content;
   const engine=toyEngine(machine,$('tank'),$('effects'));
-  const sky=fireworkSky($('sky'),$('night-sky'),$('sky-text'),$('sky-sender'));
+  const sky=fireworkSky($('sky'),$('night-sky'));
   const nightClouds=new Image();
 
   // Preload and decode sprite sheet ahead of the first draw and poster export.
@@ -308,7 +308,7 @@
     mascot.append(sheep(id));
     mascot.onclick=()=>{
       haptic(12);playBoom(.7);
-      sky.cheer(id,cards[id][0],sheepWishes[id]);
+      sky.cheer(id,cards[id][0],sheepWishes[id],mascot);
       mascot.classList.remove('cheering');
       void mascot.offsetWidth;
       mascot.classList.add('cheering');

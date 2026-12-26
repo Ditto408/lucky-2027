@@ -398,7 +398,7 @@ h1{line-height:1;font-size:0}
 #party .bank{background-image:linear-gradient(transparent 40%,#0b113749 78%,#0b113785),url(assets/night-wide.webp);height:51%}
 #sky{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .party-head,#night-sky,.party-card{position:relative;z-index:1}
-#night-sky{width:100%;height:100%;min-height:0;cursor:crosshair;appearance:none;-webkit-appearance:none}
+#night-sky{width:100%;height:100%;min-height:0;overflow:hidden;cursor:crosshair;appearance:none;-webkit-appearance:none}
 #party button:focus-visible{outline-color:#ffe87a}
 .party-head{display:flex;justify-content:space-between;align-items:center;padding:0 1vw}
 .party-head h2{
@@ -413,23 +413,20 @@ h1{line-height:1;font-size:0}
 }
 .night-tool svg{width:52%}
 .sky-wish{
-  --wish-size:clamp(31px,min(3.8vw,7 * var(--u)),82px);
-  position:absolute;width:57%;top:54%;left:50%;transform:translate(-50%,-50%);
-  display:grid;justify-items:center;pointer-events:none;
-  font-size:var(--wish-size);color:#fff;text-align:center;
+  position:absolute;display:block;width:max-content;pointer-events:none;opacity:0;
+  text-align:center;will-change:transform,opacity;
+  font:750 1em/1.38 ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--light);text-shadow:0 1px 3px #090f42,0 0 .2em #101644,0 0 .52em var(--flare);
 }
-#sky-text{
-  max-width:100%;min-width:0;overflow-wrap:anywhere;line-break:strict;text-wrap:balance;
-  font:850 1em/1.37 ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
-  letter-spacing:.035em;text-shadow:0 2px 5px #121642,0 0 .28em #121642d9,0 0 .65em #c0ceff99;
+.sky-text{
+  display:block;overflow-wrap:anywhere;line-break:strict;text-wrap:balance;
+  letter-spacing:.045em;
 }
-#sky-text.long{font-size:.84em}
-#sky-sender{
-  color:#fff2ae;font-weight:750;font-size:clamp(14px,.38em,27px);margin-bottom:.58em;
-  letter-spacing:.08em;text-shadow:0 2px 6px #252267;
+.sky-text>span{display:inline-block;max-width:100%}
+.sky-sender{
+  display:block;color:white;font-size:max(13px,.48em);letter-spacing:.07em;
+  margin-bottom:.36em;font-weight:650;
 }
-.sky-wish.unfurl{animation:unfurl .6s cubic-bezier(.21,.85,.32,1.07) both}
-@keyframes unfurl{from{opacity:.18;transform:translate(-50%,-24%) scale(.91)}to{opacity:1;transform:translate(-50%,-50%)}}
 .party-card{position:relative;margin:auto;max-width:100%;width:clamp(480px,44vw,740px);text-align:center}
 .party-sheep{display:flex;justify-content:center;align-items:flex-end;width:100%;margin:0 auto;gap:min(1.3vw,20px)}
 .mascot{
@@ -610,26 +607,19 @@ h1{line-height:1;font-size:0}
 }
 @media(max-aspect-ratio:1/1){
   #party .bank{background-image:linear-gradient(transparent 35%,#0b113749 78%,#0b113785),url(assets/night-tall.webp);height:40%}
-  /* Keep all six short wishes on one line, including on 320px phones. */
-  .sky-wish{width:96%;top:51%;--wish-size:clamp(21px,min(6.85vw,4.6 * var(--u)),54px)}
   .party-card{width:min(100%,600px)}
 }
 @media(max-height:565px){
   .party-sheep,.party-sub span{display:none}
-  .sky-wish{width:62%;--wish-size:clamp(18px,min(4vw,7.4 * var(--u)),32px)}
   .party-sub{font-size:14px;margin-bottom:9px}
   #party{padding-top:calc(var(--top) + 8px);padding-bottom:calc(var(--bottom) + 14px)}
   #party-again{--h:44px;font-size:20px}
   #sent:not(:empty){margin-top:12px}
 }
-@media(max-height:565px) and (orientation:portrait){
-  .sky-wish{width:95%;--wish-size:clamp(20px,6.85vw,30px)}
-}
 /* A soft keyboard may leave less space than the layout viewport reports. */
 #party.composing{container-type:size;overflow:auto;overscroll-behavior:contain}
 @container (max-height:570px){
   .party-sheep{display:none}
-  .sky-wish{--wish-size:clamp(17px,min(6vw,6cqh),28px)}
 }
 @container (max-height:325px){
   .sky-wish{display:none}
