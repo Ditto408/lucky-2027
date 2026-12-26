@@ -3,9 +3,31 @@ function gameSound(controls){
   const Context=window.AudioContext||window.webkitAudioContext;
   const buffers=new Map(),effects=new Set(),tails=new Set();
   const path=name=>'./assets/'+name+'.mp3';
+  const beatSeconds=60/108,lead=.045;
   let enabled=false,away=false,writing=false,scene='clouds';
   let ctx,bed,track,room,restoreTimer,request=0;
+  let showClock=null,mediaPlaying=false;
   const audible=()=>enabled&&!away&&!document.hidden;
+
+  // The show can run silently while a WebView unlocks or the track decodes.
+  function showOffset(){
+    const beat=showClock?.();
+    if(!Number.isFinite(beat))return null;
+    return beat>0?lead+beat*beatSeconds:0;
+  }
+  function nightBeat(){
+    if(scene!=='stars'||!audible())return null;
+    if(track){
+      if(track.name!=='stars'||ctx.state!=='running'||ctx.currentTime<track.start)return null;
+      return (ctx.currentTime-track.start-lead)/beatSeconds;
+    }
+    if(!mediaPlaying||room.dataset.track!=='stars'||room.paused||room.seeking||room.readyState<2)return null;
+    return (room.currentTime-lead)/beatSeconds;
+  }
+  function stopTrack(){
+    track.source.stop();
+    track=null;
+  }
 
   function load(name){
     if(!buffers.has(name)){
@@ -30,7 +52,16 @@ function gameSound(controls){
     player.loop=loop;
     player.playsInline=true;
     player.volume=Math.min(1,level);
-    if(!loop){
+    if(loop){
+      mediaPlaying=false;
+      player.onwaiting=()=>{mediaPlaying=false};
+      player.onplaying=()=>{
+        if(!audible()||track||player.dataset.track!==scene)return;
+        const offset=showOffset();
+        if(offset!==null&&Math.abs(player.currentTime-offset)>.1)player.currentTime=offset;
+        mediaPlaying=true;
+      };
+    }else{
       effects.add(player);
       player.onended=player.onerror=()=>effects.delete(player);
     }
@@ -63,14 +94,14 @@ function gameSound(controls){
     const buffer=ctx?await load(name):null;
     if(id!==request||!audible())return;
     if(!buffer){
-      if(track){track.source.stop();track=null}
+      if(track)stopTrack();
       playMedia(name,writing ? .48 : .83,true);
       return;
     }
     room?.pause();
-    // Both arrangements share 108 bpm. Enter on the next eighth note.
-    const now=ctx.currentTime,step=30/108;
-    const start=track?track.start+Math.ceil((now-track.start)/step)*step:now;
+    // The premiere follows its own clock. Other changes wait for an eighth note.
+    const now=ctx.currentTime,step=beatSeconds/2,offset=showOffset()??0;
+    const start=track&&!showClock?track.start+Math.ceil((now-track.start)/step)*step:now;
     if(track){
       fade(track.gain,0,now,.18);
       const old=track.source;
@@ -85,8 +116,8 @@ function gameSound(controls){
     channel.gain.setTargetAtTime(1,start,track ? .14 : .08);
     source.connect(channel);
     channel.connect(bed);
-    source.start(start);
-    track={name,source,gain:channel.gain,start};
+    source.start(start,offset);
+    track={name,source,gain:channel.gain,start:start-offset};
   }
 
   async function cue(name,level){
@@ -119,7 +150,7 @@ function gameSound(controls){
       for(const old of tails)old.stop();
       tails.clear();
       // A slow scene change may still be waiting for the next MP3.
-      if(track&&track.name!==scene){track.source.stop();track=null}
+      if(track&&(track.name!==scene||showOffset()!==null))stopTrack();
       room?.pause();
       ctx?.suspend().then(wake).catch(()=>{});
       return;
@@ -136,6 +167,14 @@ function gameSound(controls){
         ctx=new Context();
         bed=ctx.createGain();
         bed.connect(ctx.destination);
+        // Audio interruptions can end without a visibilitychange in WebViews.
+        ctx.onstatechange=()=>{
+          if(ctx.state!=='running'||!audible()||track?.name!=='stars')return;
+          const offset=showOffset();
+          if(offset===null||Math.abs(ctx.currentTime-track.start-offset)<.1)return;
+          stopTrack();
+          score();
+        };
       }catch{ctx=null;bed=null}
     }
     for(const control of controls){
@@ -160,7 +199,16 @@ function gameSound(controls){
   },true);
   return {
     prepareNight(){if(audible()&&ctx)load('stars')},
-    night(on){scene=on?'stars':'clouds';sync()},
+    night(on,premiere=false,getBeat){
+      scene=on?'stars':'clouds';
+      showClock=on&&premiere?(getBeat||(()=>null)):null;
+      if(showClock){
+        if(track?.name==='stars')stopTrack();
+        if(room?.dataset.track==='stars'){room.pause();room.currentTime=0}
+      }
+      sync();
+    },
+    nightBeat,
     composing(on){writing=on;mix()},
     turn(){if(audible()){mix(true);cue('turn',1.25)}},
     bloom(level){cue('bloom',level*(.9+Math.random()*.18))}

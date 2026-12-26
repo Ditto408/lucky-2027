@@ -27,7 +27,7 @@
   ];
   // Draws belong to this visit only. Retire both old saves without touching wishes.
   const found=new Set();
-  let bag=[], unlockedParty=false;
+  let bag=[], unlockedParty=false,premierePending=false;
   try{
     localStorage.removeItem('lucky-sheep-2027.collection.v1');
     localStorage.removeItem('lucky-cat-2027.collection.v1');
@@ -60,7 +60,7 @@
   const themeColor=document.querySelector('meta[name="theme-color"]');
   const dayColor=themeColor.content;
   const engine=toyEngine(machine,$('tank'),$('effects'));
-  const sky=fireworkSky($('sky'),$('night-sky'));
+  const sky=fireworkSky($('sky'),$('night-sky'),sound);
   const nightClouds=new Image();
 
   // Preload and decode sprite sheet ahead of the first draw and poster export.
@@ -109,8 +109,11 @@
     // Collapse the earlier two-part fortune in local and public feeds.
     // Keep the original submissions and unrelated messages intact.
     const shortFortune=s=>/^愿你今年数钱数到手酸[，,\s]*花钱不用再?做阅读理解[呀啦啊！!。.\s]*$/.test(s)?cards[0][3]:s;
-    const merged=[...new Set([...myBlessings,...ghBlessings].map(shortFortune))];
-    sky.setBlessings(merged.length>=6?merged:[...merged,...defaultBlessings]);
+    // A successful post also comes back in the public feed. Count it only once.
+    const mine=new Set([...myBlessings,...pendingBlessings].map(s=>shortFortune(s.trim())));
+    const shared=[...new Set(ghBlessings.map(s=>shortFortune(s.trim())))].filter(s=>!mine.has(s));
+    if(shared.length<6)shared.push(...defaultBlessings.filter(s=>!mine.has(s)));
+    sky.setBlessings(shared,[...mine]);
   }
   async function fetchGitHubPublicBlessings(){
     const res=await fetchWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
@@ -378,10 +381,12 @@
     stage.hidden=true;
     themeColor.content='#0d1240';
     party.hidden=false;
-    sound?.night(true);
+    const premiere=premierePending;
+    premierePending=false;
     party.scrollTop=0;
-    sound?.bloom(.82);
-    sky.startSky();
+    sky.startSky(premiere);
+    sound?.night(true,premiere,sky.showBeat);
+    if(!premiere)sound?.bloom(.82);
     $('party-again')?.focus({preventScroll:true});
   }
   function closeParty(){
@@ -703,6 +708,7 @@
     engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
+      if(complete)premierePending=true;
       if(found.size===6)unlockedParty=true;
       update();
       finishSpin();
@@ -716,6 +722,7 @@
   copyBtn.onclick=copyBlessing;
   saveBtn.onclick=saveCardImage;
   function resetRound(){
+    premierePending=false;
     found.clear();bag=[];last=undefined;currentId=null;
     update();
   }

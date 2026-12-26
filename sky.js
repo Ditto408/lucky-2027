@@ -1,6 +1,6 @@
 // Fireworks above the clouds. Coordinates are CSS pixels, time is in seconds.
 // The same show runs on touch screens, in embedded browsers and on desktop.
-function fireworkSky(canvas,field){
+function fireworkSky(canvas,field,sound){
   'use strict';
   const c=canvas.getContext('2d');
   const clock=sceneClock();
@@ -23,7 +23,8 @@ function fireworkSky(canvas,field){
   let time=0,last=0,nextLaunch=0,sequence=0,nextWish=0,turn=0;
   let area,lastText='';
   const wishes=[],rain=[];
-  let pool=[],cursor=0;
+  let pool=[],personal=[],cursor=0,untilReplay=8;
+  let premiere=null,lightLoad=false;
   const rockets=[],blooms=[],stars=[],meteors=[];
   const textures=new Map();
 
@@ -62,6 +63,7 @@ function fireworkSky(canvas,field){
     const count=across?3:fitsPair?2:1;
     const stacked=count===2&&height>=260&&width<height*1.65;
     area={width,height,x:rect.left-origin.left,y:rect.top-origin.top,count,stacked};
+    premiere?.layout(origin);
     for(const item of [...wishes]){
       if(item.slot>=count)removeWish(item);
       else position(item);
@@ -84,7 +86,7 @@ function fireworkSky(canvas,field){
       rockets.length=blooms.length=0;
     }
     measureField();
-    if(changed)opening();
+    if(changed&&!premiere)opening();
   }
   window.addEventListener('resize',resize);
   if(typeof ResizeObserver!=='undefined'){
@@ -92,11 +94,21 @@ function fireworkSky(canvas,field){
     observer.observe(canvas);observer.observe(field);
   }
 
-  function setBlessings(list){
-    pool=[...new Set(list.map(s=>s.trim()).filter(s=>s&&s.length<=24))];
-    cursor=0;
+  function setBlessings(list,mine=[]){
+    const valid=s=>s&&s.length<=24;
+    personal=mine.filter(valid);
+    pool=[...new Set(list.filter(valid))];
+    if(!pool.length)pool=['好运满满','天天有惊喜','新的一年，一路生花'].filter(s=>!mine.includes(s));
   }
-  function nextText(){
+  function nextText(automatic=false){
+    // A local encore is just a line of light. Never send it back to the server.
+    if(automatic&&personal.length){
+      if(untilReplay>0)untilReplay--;
+      else if(Math.random()<.05){
+        untilReplay=8;
+        return pick(personal.slice(0,3));
+      }
+    }
     for(let n=0;n<pool.length;n++){
       const text=pool[cursor++%pool.length];
       if(text!==lastText&&!wishes.some(item=>item.text===text))return text;
@@ -297,7 +309,7 @@ function fireworkSky(canvas,field){
   function burst(x,y,r,id,age=0,withWish=false){
     const {type,colors}=shows[id];
     const arms=[];
-    const count=(small?42:72)+(type==='brocade'?16:0);
+    const count=(lightLoad?30:small?42:72)+(type==='brocade'?16:0);
     const rotation=rand(0,tau);
     const life=type==='willow'?2.48:type==='brocade'?2.12:1.85;
     function arm(a,len,color,thickness=1,delay=0){
@@ -334,7 +346,7 @@ function fireworkSky(canvas,field){
         }
       }
     }
-    if(!withWish)for(let i=0;i<count/3;i++)arm(rand(0,tau),rand(.12,.38),pick(colors),.66);
+    if(!withWish&&!lightLoad)for(let i=0;i<count/3;i++)arm(rand(0,tau),rand(.12,.38),pick(colors),.66);
     // Bound the cost of rapid taps by retiring complete old blooms.
     if(blooms.length>=(small?9:14)){
       const stale=blooms.findIndex(b=>!b.withWish);
@@ -381,7 +393,7 @@ function fireworkSky(canvas,field){
         const f=.5+.28*Math.sin(a.phase);
         if(long){
           // Cooling fragments trail the hotter head, each at a different cadence.
-          for(let k=0;k<5;k++){
+          for(let k=0;k<5;k+=lightLoad?2:1){
             const d=((t*2+a.phase+k*.2)%1);
             c.globalAlpha=fade*(1-d)*(.54+.42*Math.sin(45*d+a.phase));
             const jitter=Math.cos(k*76+a.phase)*weight*2.4*d;
@@ -433,8 +445,21 @@ function fireworkSky(canvas,field){
     const x=t=>r.x+(r.tx-r.x)*t+Math.sin(t*Math.PI)*r.curve;
     const y=t=>r.ty+(r.y-r.ty)*(1-t)**2;
     const color=shows[r.id].colors[0];
-    const size=r.wish?1.65:1;
+    const size=r.power||(r.wish?1.65:1);
     c.strokeStyle=color;c.fillStyle=ivory;
+    if(r.power){
+      // Long, cooling trail from the launching sheep, independent of FPS.
+      const count=small?28:46;
+      for(let i=0;i<count;i++){
+        const u=i/count,t=p-u*.64;
+        if(t<0)break;
+        const j=Math.sin(97*i+r.tx);
+        const px=x(t)+j*u*9,py=y(t)+u*u*23;
+        c.globalAlpha=(1-u)*(.7+.3*Math.cos(i*36+time*21));
+        c.fillRect(px,py,size,size*1.6);
+        if(i%3===0)c.drawImage(glow(color),px-7,py-7,14,14);
+      }
+    }
     for(let j=0;j<14;j++){
       const t=p-j*.017;
       if(t<=0)break;
@@ -466,7 +491,7 @@ function fireworkSky(canvas,field){
     let slot=turn%count;
     for(let i=0;i<count&&wishes.some(a=>a.slot===slot);i++)slot=(slot+1)%count;
     if(wishes.some(a=>a.slot===slot))return;
-    const text=nextText();
+    const text=nextText(!first);
     if(!text)return;
     const id=first?0:pick([0,1,2,3,4,5].filter(i=>!wishes.some(a=>a.id===i)));
     const item=addWish(slot,id,text);
@@ -523,17 +548,255 @@ function fireworkSky(canvas,field){
       c.restore();
     }
   }
+  // Sample rounded strokes once. Each hot point belongs to one of four
+  // rockets and can therefore fly out of it, shimmer, then fall away.
+  function yearSparks(){
+    const mask=document.createElement('canvas');
+    mask.width=380;mask.height=120;
+    const pen=mask.getContext('2d');
+    pen.lineCap=pen.lineJoin='round';pen.lineWidth=16;
+    for(const digit of '2027'){
+      pen.beginPath();
+      if(digit==='2'){
+        pen.moveTo(16,35);
+        pen.bezierCurveTo(24,3,79,9,76,41);
+        pen.bezierCurveTo(75,62,41,72,15,102);
+        pen.lineTo(78,102);
+      }else if(digit==='0'){
+        pen.ellipse(47,59,32,44,0,0,tau);
+      }else{
+        pen.moveTo(14,17);pen.lineTo(78,17);
+        pen.bezierCurveTo(59,45,43,74,35,103);
+      }
+      pen.stroke();pen.translate(95,0);
+    }
+    const pixels=pen.getImageData(0,0,380,120).data,points=[];
+    for(let y=2;y<120;y+=4)for(let x=2;x<380;x+=4){
+      if(pixels[(380*y+x)*4+3]<96)continue;
+      const dir=rand(0,tau);
+      const dust=Math.random()<.11;
+      const offset=dust?16:1.85;
+      points.push({x:x-190+rand(-offset,offset),y:y-60+rand(-offset,offset),base:(Math.floor(x/95)-1.5)*95,
+        r:dust ? .53:rand(.86,1.82),star:Math.random()<.05,
+        phase:rand(0,tau),delay:rand(0,.26),speed:rand(.28,1.4),
+        dx:Math.cos(dir)*60,dy:Math.sin(dir)*60+55});
+    }
+    return points;
+  }
+
+  // Four bars. The actual night track is the conductor when available.
+  // Normalised shell positions live inside the clear sky, not the viewport.
+  function firstShow(){
+    const party=field.parentElement;
+    const sheep=Array.from(party.querySelectorAll('.mascot'));
+    const greeting=document.createElement('span');
+    greeting.className='sky-greeting';
+    greeting.setAttribute('aria-hidden','true');
+    greeting.textContent='新年快乐';
+    field.append(greeting);
+    party.classList.add('premiere');
+    field.setAttribute('aria-label','六只小羊齐放烟花，2027 新年快乐，点击放烟花');
+    const seconds=60/108;
+    let beat=-.08,origins=[],size=0,dim,slowFrames=0;
+    const points=yearSparks();
+    // Fuse the core and halo into one sprite for the dense constellation.
+    const flare=document.createElement('canvas');
+    flare.width=flare.height=48;
+    const core=flare.getContext('2d');
+    core.drawImage(glow('#ffad36'),0,0,48,48);
+    core.globalCompositeOperation='lighter';
+    core.drawImage(glow(ivory),14,14,20,20);
+    const cues=[];
+    function shell(at,x,y,width,id,source=null,flight=1){
+      cues.push({at,x,y,width,id,source,flight});
+    }
+    function pair(at,x,y,width,left,right,from=null,flight=1){
+      shell(at,x,y,width,left,from,flight);
+      shell(at,1-x,y,width,right,from===null?null:5-from,flight);
+    }
+
+    // Three pairs of mascots answer each other, then a double crown.
+    pair(0,.17,.52,.91,2,4);
+    shell(0,.5,.25,.94,0);
+    pair(1,.36,.31,.88,2,3,2);
+    pair(2,.21,.55,1.04,1,4,1);
+    pair(3,.13,.22,.81,0,5,0);
+    shell(4,.5,.39,1.7,0,2,1.6);
+    shell(4.5,.5,.36,.94,5,3,1.1);
+    pair(5,.09,.61,.72,4,2);
+    pair(5.5,.18,.39,.88,3,1);
+    pair(6,.31,.24,.69,2,4);
+    pair(6.5,.43,.19,.53,5,5);
+
+    // Four comets seed the digits. Keep the middle clear after the reveal.
+    for(let i=0;i<4;i++)shell(8,.5,.43,.62,0,[0,2,3,5][i],1.35);
+    pair(8,.1,.36,1.02,1,2);
+    pair(9,.26,.12,.77,4,3);
+    pair(10,.08,.72,.87,2,4);
+    pair(11,.22,.24,.73,5,1);
+    pair(12,.10,.46,1.1,0,0,0,1.4);
+    pair(12,.30,.14,.85,4,2,1,1.4);
+    pair(12,.42,.78,.61,3,5,2,1.4);
+    pair(13,.05,.17,.84,2,4);
+    pair(13.5,.21,.78,.74,4,2);
+    pair(14,.33,.17,1.08,1,1);
+    shell(15,.5,.39,1.59,0,null,1.3);
+
+    function layout(origin){
+      origins=sheep.map((el,i)=>{
+        const rect=el.getBoundingClientRect();
+        return rect.width?{x:rect.left+rect.width/2-origin.left,y:rect.top+rect.height*.52-origin.top}:
+          {x:w*(i+.5)/6,y:area.y+area.height};
+      });
+      size=Math.min(area.width*.92,area.height*1.08,w*.82);
+      let digit=0;
+      for(const a of cues){
+        if(a.at===8&&a.id===0)a.x=.5+(digit++-1.5)*size/(4*w);
+        if(a.at===12&&a.id===0)a.y=portrait ? .625 : .46;
+      }
+      const cx=w/2,cy=area.y+area.height*.45;
+      dim=c.createRadialGradient(cx,cy,0,cx,cy,size*.68);
+      dim.addColorStop(0,'#080930d9');dim.addColorStop(.5,'#0b103899');dim.addColorStop(1,'#11144800');
+      greeting.style.fontSize=clamp(size*.078,15,54)+'px';
+      greeting.style.top=(area.height*.43+size*.235)+'px';
+    }
+    function advance(dt){
+      const previous=beat;
+      // Leave the timing intact on slow devices. Reduce only the fine sparks.
+      if(dt>.045&&++slowFrames>=6)lightLoad=true;
+      const song=sound?.nightBeat();
+      // No waiting for a download. Late playback joins at the visible beat.
+      const predicted=beat+dt/seconds;
+      beat=Number.isFinite(song)&&song>previous&&Math.abs(song-predicted)<.55?song:predicted;
+      const hit=n=>previous<n&&beat>=n;
+      if(hit(16))return false;
+      const r=Math.min(radius()*1.07,area.height*.365);
+      for(const a of cues){
+        if(!hit(a.at))continue;
+        const age=(beat-a.at)*seconds;
+        if(age<1.6)burst(w*a.x,area.y+a.y*area.height,r*a.width,a.id,age);
+      }
+      const downbeat=Math.floor(beat);
+      if(hit(downbeat)&&beat-downbeat<.32&&[0,2,4,6,8,10,12,13,14,15].includes(downbeat)){
+        sound?.bloom(downbeat%4===0 ? .94 : .48);
+      }
+      for(let i=0;i<sheep.length;i++){
+        const launch=2-Math.min(i,5-i);
+        const p=unit((beat-launch)/.86)+unit((beat-10.6)/1.1);
+        const hop=Math.abs(Math.sin(p*Math.PI));
+        sheep[i].style.transform=hop<.01?'':'translateY('+(-hop*31)+'%) rotate('+(i<3?-1:1)*hop*8+'deg)';
+      }
+      return true;
+    }
+    function trails(){
+      for(const a of cues){
+        const age=beat-a.at+a.flight;
+        if(a.at===0||age<0||age>=a.flight)continue;
+        const from=origins[a.source]||{x:w*(a.x<.5?.24:.76),y:area.y+area.height};
+        const tx=w*a.x;
+        paintRocket({x:from.x,y:from.y,tx,ty:area.y+a.y*area.height,
+          duration:a.flight,curve:(tx-from.x)*.21,id:a.id,power:1.75},age);
+      }
+      // Paired banks of gold comets rise in a travelling fan. The second
+      // volley opens outwards, leaving the four digits unobstructed.
+      for(const cue of [0,3,6.1,10.8,13]){
+        if(beat<cue||beat>cue+3)continue;
+        const count=lightLoad?6:small?8:14;
+        const ice=cue===0||cue===6.1;
+        const tint=ice?'#64eaff':gold;
+        for(const sign of [-1,1]){
+          for(let i=0;i<count;i++){
+            const u=i/(count-1);
+            const age=(beat-cue-u*.83)/1.92;
+            if(age<0||age>=1)continue;
+            const sx=w*(.5+sign*(ice ? .19 : cue===3 ? .43 : .34));
+            const sy=area.y+area.height*1.04;
+            const dx=w*sign*(ice ? -.12+.44*u : cue===3 ? -.46+.52*u : -.21+.41*u);
+            const dy=area.height*(ice ? .24+.21*u : cue===3 ? .45+.35*u : .3+.47*u);
+            const start=Math.max(0,age-.47);
+            const x=t=>sx+t*dx,y=t=>sy-dy*t*(2.16-t*1.24);
+            const fade=unit((1-age)*2.3);
+            const width=clamp(size/280,.85,2.2);
+            c.strokeStyle=i%3?tint:ivory;c.fillStyle=ivory;
+            c.globalAlpha=.72*fade;c.lineWidth=width;
+            c.beginPath();c.moveTo(x(start),y(start));
+            c.quadraticCurveTo(x((start+age)/2),y(start)-dy*(age-start)*(1.08-1.24*start),x(age),y(age));c.stroke();
+            const r=width*10;
+            c.globalAlpha=fade;
+            c.drawImage(glow(tint),x(age)-r,y(age)-r,r*2,r*2);
+            for(let k=0;k<10;k++){
+              const t=age-(age-start)*k*.099;
+              c.globalAlpha=fade*(1-k/12)*(.65+.35*Math.sin(i+beat*19+k));
+              c.fillRect(x(t)+2*Math.cos(i+k*3),y(t)+k*k*.16,width*1.55,width*1.55);
+            }
+          }
+        }
+      }
+    }
+    function lettering(){
+      if(beat<8)return;
+      const cx=w/2,cy=area.y+area.height*.43;
+      const reveal=unit((beat-8)/1.5),scatter=unit((beat-14.15)/1.85);
+      const fade=unit((16-beat)*.86);
+      c.save();
+      c.globalAlpha=unit(reveal*2)*fade;
+      c.fillStyle=dim;c.fillRect(0,0,w,h);
+      c.globalCompositeOperation='lighter';
+      const scale=size/380;
+      const pulse=1+.055*Math.exp(-5*(beat%1));
+      c.fillStyle=ivory;
+      for(let i=0;i<points.length;i+=lightLoad?2:1){
+        const p=points[i];
+        const f=unit((reveal-p.delay)*1.42),gone=scatter**2*p.speed;
+        const arrive=1-(1-f)**3;
+        const x=cx+scale*(p.base+(p.x-p.base)*arrive+gone*p.dx);
+        const y=cy+scale*(p.y*arrive+gone*p.dy+Math.sin(p.phase+beat*2));
+        const shimmer=.67+.33*Math.sin(beat*6+p.phase);
+        const s=Math.max(.67,scale)*p.r*pulse*(lightLoad?1.17:.93);
+        const a=unit(f*5)*fade;
+        c.globalAlpha=a*(.43+.57*shimmer);
+        c.drawImage(flare,x-7*s,y-7*s,14*s,14*s);
+        if(p.star&&shimmer>.65){
+          c.globalAlpha=a*(shimmer-.65)*2.8;
+          c.fillRect(x-7*s,y-.58,14*s,1.16);
+          c.fillRect(x-.58,y-10*s,1.16,20*s);
+          c.drawImage(glow(ivory),x-11*s,y-11*s,22*s,22*s);
+        }
+      }
+      c.restore();
+      const lift=unit(beat-9.15);
+      greeting.style.opacity=lift*unit((15.45-beat)*1.4);
+      greeting.style.transform='translate(-50%,'+(-50+24*(1-lift)**2-24*scatter)+'%)';
+    }
+    function finish(){
+      for(const el of sheep)el.style.removeProperty('transform');
+      greeting.remove();
+      party.classList.remove('premiere');
+      field.setAttribute('aria-label','在夜空中放烟花');
+    }
+    return {layout,advance,trails,lettering,finish,get beat(){return beat}};
+  }
+  function finishShow(){
+    premiere?.finish();
+    premiere=null;
+    lightLoad=false;
+    nextLaunch=time+.12;
+    nextWish=time;
+  }
   function tick(now){
     if(!active||document.hidden||now-last<14)return;
     if(!w||!h){resize();return}
-    time+=clamp((now-last)/1000,0,.15);
+    const dt=(now-last)/1000;
+    time+=premiere?dt:clamp(dt,0,.15);
     last=now;
-    if(time>=nextLaunch)launch();
+    if(premiere&&!premiere.advance(dt))finishShow();
+    if(!premiere&&time>=nextLaunch)launch();
     c.clearRect(0,0,w,h);
     ambient();
     c.save();
     c.globalCompositeOperation='lighter';
     c.lineCap='round';
+    premiere?.trails();
     for(let i=rockets.length-1;i>=0;i--){
       const r=rockets[i],age=time-r.start;
       if(r.wish){
@@ -550,15 +813,16 @@ function fireworkSky(canvas,field){
       else paintBloom(blooms[i]);
     }
     c.restore();
+    premiere?.lettering();
     paintRain();
     floatWishes();
-    if(time>=nextWish)autoWish();
+    if(!premiere&&time>=nextWish)autoWish();
   }
   function burstAt(x,y){
     if(!active||!area)return;
     const id=pick([0,1,2,3,4,5]);
     // Never interrupt a personal message, even with a flurry of taps.
-    if(wishes.some(a=>a.featured)||area.height<70){
+    if(premiere||wishes.some(a=>a.featured)||area.height<70){
       burst(x,y,radius(),id);return;
     }
     const aim={x:unit((x-area.x)/area.width),y:unit((y-area.y)/area.height)};
@@ -579,6 +843,7 @@ function fireworkSky(canvas,field){
   function burstSky(){burstAt(w*.5,h*.28)}
   function feature(text,label,id,source){
     if(!active)return;
+    if(premiere)finishShow();
     resize();
     clearWishes();
     rockets.length=0;
@@ -589,21 +854,23 @@ function fireworkSky(canvas,field){
     nextWish=time+item.life+.5;
   }
   function cheer(id,name,text,source){feature(text,name+'送你',id,source)}
-  function burstBlessing(text){feature(text,'你的祝福',0)}
+  function burstBlessing(text){untilReplay=8;feature(text,'你的祝福',0)}
   function resume(){
     if(!active||document.hidden)return;
     resize();
     last=performance.now();
     clock.start(tick);
   }
-  function startSky(){
+  function startSky(debut=false){
     active=true;
     time=sequence=turn=0;
+    if(debut)premiere=firstShow();
     resume();
   }
   function stopSky(){
     active=false;
     clock.stop();
+    if(premiere)finishShow();
     rockets.length=blooms.length=stars.length=meteors.length=0;
     w=h=0;
     canvas.width=canvas.height=1;
@@ -614,5 +881,6 @@ function fireworkSky(canvas,field){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)clock.stop();else resume()});
   window.addEventListener('pageshow',resume);
   canvas.addEventListener('contextrestored',()=>{w=h=0;resume()});
-  return {startSky,stopSky,setBlessings,burstAt,burstSky,burstBlessing,cheer};
+  function showBeat(){return premiere?.beat??null}
+  return {startSky,stopSky,setBlessings,burstAt,burstSky,burstBlessing,cheer,showBeat};
 }

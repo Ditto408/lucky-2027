@@ -407,6 +407,14 @@ h1{line-height:1;font-size:0}
   color:#fff;letter-spacing:.09em;
 }
 .party-head h2 span{font:900 1.14em/1 ui-rounded,"Trebuchet MS",sans-serif;letter-spacing:.035em}
+.party-head h2{transition:opacity .4s}
+#party.premiere .party-head h2{opacity:0}
+#party.premiere .mascot{transition:none}
+.sky-greeting{
+  position:absolute;left:50%;width:max-content;pointer-events:none;opacity:0;
+  font:800 1em/1.35 var(--head);letter-spacing:.32em;padding-left:.32em;
+  color:#fff6cf;text-shadow:0 2px 5px #17124f,0 0 .4em #ff9946,0 0 .9em #ffc468;
+}
 .night-tool{
   height:clamp(44px,5.8vh,58px);aspect-ratio:1;border:1px solid #ffffff47;
   background:#ffffff14;border-radius:50%;
