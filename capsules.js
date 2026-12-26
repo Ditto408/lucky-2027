@@ -25,41 +25,45 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   ];
   const crank=machine.querySelector('.crank');
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
-  let width,height,scale,frameId,serial=0,machineRect;
+  let width,height,frameId,serial=0,machineRect;
   let skyWidth=0,skyHeight=0,skyScale=1,skyFrameId=0,skyActive=false,skyRockets=[],skyBursts=[],skyLast=0,skyNext=0;
-  let bandCacheTs=0,cachedTopBand=null,cachedBotBand=null;
+  const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const field=document.getElementById('night-sky');
+  let skyBands=[],skyCenter=null,resizeFrame=0;
 
-  // High-DPI backing store for #tank while keeping 956x380 logical physics coordinates.
-  const tankScale=Math.min(devicePixelRatio||1,2);
+  // TW already exceeds the displayed glass on most phones, even at high DPR.
+  const tankScale=Math.min(2,Math.max(1,(devicePixelRatio||1)*tank.clientWidth/TW));
   tank.width=Math.round(TW*tankScale);
   tank.height=Math.round(TH*tankScale);
   t.setTransform(tankScale,0,0,tankScale,0,0);
 
+  function fitCanvas(el,c,w,h,maxDpr){
+    const ratio=Math.min(devicePixelRatio||1,maxDpr,Math.sqrt(2200000/(w*h)));
+    el.width=Math.round(w*ratio);
+    el.height=Math.round(h*ratio);
+    c.setTransform(ratio,0,0,ratio,0,0);
+    return ratio;
+  }
   function resize(){
+    resizeFrame=0;
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(w>0&&h>0&&(w!==width||h!==height)){
       width=w;height=h;
-      const maxDpr=Math.min(w,h)<520?1.6:2;
-      scale=Math.min(devicePixelRatio||1,maxDpr,Math.sqrt(2200000/Math.max(1,width*height)));
-      canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
-      ctx.setTransform(scale,0,0,scale,0,0);
-    }
-    if(skyCanvas&&skyCtx){
-      const sw=skyCanvas.clientWidth||innerWidth,sh=skyCanvas.clientHeight||innerHeight;
-      if(sw>0&&sh>0&&(sw!==skyWidth||sh!==skyHeight)){
-        skyWidth=sw;skyHeight=sh;
-        bandCacheTs=0;
-        const skyDpr=Math.min(sw,sh)<520?1.5:2;
-        skyScale=Math.min(devicePixelRatio||1,skyDpr,Math.sqrt(2200000/Math.max(1,skyWidth*skyHeight)));
-        skyCanvas.width=Math.round(skyWidth*skyScale);
-        skyCanvas.height=Math.round(skyHeight*skyScale);
-        skyCtx.setTransform(skyScale,0,0,skyScale,0,0);
-      }
+      fitCanvas(canvas,ctx,w,h,Math.min(w,h)<520?1.6:2);
     }
     machineRect=machine.getBoundingClientRect();
+    if(skyActive){
+      ensureSkySize();
+      if(reduceMotion.matches)drawStillSky();
+    }
   }
-  resize();window.addEventListener('resize',resize);
-  window.visualViewport?.addEventListener('resize',resize);
+  function scheduleResize(){
+    if(!resizeFrame)resizeFrame=requestAnimationFrame(resize);
+  }
+  resize();
+  window.addEventListener('resize',scheduleResize);
+  window.visualViewport?.addEventListener('resize',scheduleResize);
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(scheduleResize).observe(field);
 
   function star(c,x,y,r){
     c.beginPath();
@@ -186,6 +190,10 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   }
 
   function spin(index,onDrop,done){
+    if(reduceMotion.matches){
+      animate(180,()=>{},()=>{onDrop();done()});
+      return;
+    }
     let shake2=false,shake3=false,clicked=false,bank=0;
     machineRect=machine.getBoundingClientRect();
     machine.classList.add('spinning');
@@ -301,6 +309,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   }
 
   function celebrate(big,theme=0) {
+    if(reduceMotion.matches)return;
     const unitSize=Math.min(width,height);
     const palette=prizePalettes[theme]||flakes;
     const flecks=Array.from({length:big?107:54},(_,i)=>{
@@ -337,7 +346,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   // Full-sky New Year grand finale for #sky:
   // 6 firework archetypes (peony, willow, ring, crossette, brocade, heart) + glowing blessing blooms
   // + wish-character sky lanterns + stage spark fountains + 3D gold-foil confetti + stardust.
-  let skySparks=[],skyLanterns=[],skyConfetti=[],skyDust=[],skyBlessings=[],skyTime=0,fountainLeft=0,blessIdx=0,suppressText='',suppressTimer;
+  let skySparks=[],skyLanterns=[],skyConfetti=[],skyDust=[],skyBlessings=[],skyTime=0,fountainLeft=0,blessIdx=0;
   const skyColors=['#ffd84d','#ff442e','#ff6ea8','#3be8dc','#ffe985','#ff942e','#cf94ff','#ff5e5e'];
   const confettiColors=['#ffd854','#ff4b36','#fff3b8','#ff85a8','#ffae2b','#ffe066'];
   const lanternChars=['福','吉','顺','喜','财','安','乐','羊'];
@@ -349,14 +358,21 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   const isMobileSky=()=>Math.min(skyWidth||innerWidth,skyHeight||innerHeight)<520;
   function ensureSkySize(){
     if(!skyCanvas||!skyCtx)return;
-    const w=skyCanvas.clientWidth||innerWidth,h=skyCanvas.clientHeight||innerHeight;
-    if(w>0&&h>0&&(w!==skyWidth||h!==skyHeight)){
+    const w=skyCanvas.clientWidth,h=skyCanvas.clientHeight;
+    if(w<=0||h<=0)return;
+    if(w!==skyWidth||h!==skyHeight){
       skyWidth=w;skyHeight=h;
-      const skyDpr=Math.min(w,h)<520?1.5:2;
-      skyScale=Math.min(devicePixelRatio||1,skyDpr,Math.sqrt(2200000/Math.max(1,w*h)));
-      skyCanvas.width=Math.round(w*skyScale);skyCanvas.height=Math.round(h*skyScale);
-      skyCtx.setTransform(skyScale,0,0,skyScale,0,0);
+      skyScale=fitCanvas(skyCanvas,skyCtx,w,h,isMobileSky()?1.5:2);
     }
+    // Each line group owns a disjoint part of the open sky, even after an
+    // orientation change or when the on-screen keyboard opens.
+    const top=field.offsetTop+6;
+    const available=Math.max(0,field.clientHeight-12);
+    const count=clamp(Math.floor(available/135),1,w>900?3:2);
+    const step=available/count;
+    skyCenter=[top,top+available];
+    skyBands=Array.from({length:count},(_,i)=>[top+step*i,top+step*(i+1)]);
+    skyBlessings=skyBlessings.filter(b=>b.featured||b.slot<count);
   }
   function initSkyAmbience(){
     const mob=isMobileSky();
@@ -396,61 +412,14 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       });
     }
   }
-  function refreshPartyBands(force=false){
-    const now=performance.now();
-    if(!force&&now-bandCacheTs<180)return;
-    bandCacheTs=now;
-    const partyEl=document.getElementById('party');
-    const card=partyEl&&!partyEl.hidden?partyEl.querySelector('.party-card'):null;
-    if(!card||!skyWidth||!skyHeight){cachedTopBand=null;cachedBotBand=null;return}
-    const rect=card.getBoundingClientRect();
-    const mob=isMobileSky();
-    if(rect.top<44){
-      cachedTopBand=[8,Math.min(skyHeight*.22,64)];
-    }else{
-      const span=mob?68:96;
-      const top=Math.max(mob?6:12,rect.top-span);
-      const bottom=Math.max(top+28,rect.top-(mob?6:10));
-      cachedTopBand=[top,bottom];
-    }
-    cachedBotBand=(skyHeight-rect.bottom<44)?null:[rect.bottom+6,skyHeight-10];
-  }
-  function partyBand(force=false){refreshPartyBands(force);return cachedTopBand}
-  function partyBottomBand(force=false){refreshPartyBands(force);return cachedBotBand}
-  function spawnBlessing(x,y,color,customText,featured=false){
+  function spawnBlessing(x,color,customText,featured=false){
+    if(featured)skyBlessings=[];
+    else if(skyBlessings.some(b=>b.featured)||skyBlessings.length>=skyBands.length)return;
     const text=customText||(blessingPool.length?blessingPool[blessIdx++%blessingPool.length]:'');
-    if(!text)return;
-    const mob=isMobileSky();
-    if(featured)skyBlessings=skyBlessings.filter(b=>b.text!==text&&!(mob&&b.slot==='top'));
-    else if(text===suppressText||skyBlessings.some(b=>b.text===text))return;
-    if(skyBlessings.length>=7)skyBlessings.shift();
-    const padX=Math.min(140,skyWidth*(mob?.18:.22));
-    let bx=clamp(x,padX,skyWidth-padX);
-    let by=clamp(y,56,skyHeight*.84);
-    let band=null,slot='';
-    if(featured){
-      bx=skyWidth/2;
-      band=partyBand();
-      slot='top';
-      if(band)by=(band[0]+band[1])/2;
-    }else if(mob){
-      const hasFeatured=skyBlessings.some(b=>b.featured);
-      const topCount=skyBlessings.filter(b=>b.slot==='top').length;
-      const botCount=skyBlessings.filter(b=>b.slot==='bottom').length;
-      const topB=!hasFeatured&&topCount<1?partyBand():null;
-      const botB=botCount<1?partyBottomBand():null;
-      if(topB&&(botCount>0||Math.random()<.55)){
-        bx=skyWidth*rand(.28,.72);band=topB;by=(topB[0]+topB[1])/2;slot='top';
-      }else if(botB){
-        bx=skyWidth*rand(.28,.72);band=botB;by=(botB[0]+botB[1])/2;slot='bottom';
-      }else{
-        bx=skyWidth*rand(.18,.82);
-        by=skyHeight*rand(.12,.86);
-      }
-    }
-    const minDx=mob?105:130,minDy=mob?42:66;
-    if(!featured&&!slot&&skyBlessings.some(b=>Math.abs(b.x-bx)<minDx&&Math.abs(b.y-by)<minDy))return;
-    skyBlessings.push({x:bx,y:by,text,color:color||'#ffd854',age:0,life:featured?4.2:3.2,featured,band,slot});
+    if(!text||skyBlessings.some(b=>b.text===text))return;
+    let slot=0;
+    while(skyBlessings.some(b=>b.slot===slot))slot++;
+    skyBlessings.push({x,text,color:color||'#ffd854',age:0,life:featured?4.2:3.2,featured,slot});
   }
   function drawLantern(c,l,t){
     const s=l.scale,w=23*s,h=30*s;
@@ -498,12 +467,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     if(skyBursts.length>=24)skyBursts.shift();
     skyBursts.push({x:cx,y:cy,age:0,life:.42,maxR,color:type==='willow'||type==='brocade'?'#ffe58a':color});
 
-    // Show glowing blessing text on featured bursts (avoiding center sheep card unless explicitly requested)
-    const mob=isMobileSky();
-    const inCenter=cx>skyWidth*.31&&cx<skyWidth*.69&&cy>skyHeight*.22&&cy<skyHeight*.76;
-    const chance=mob?(big?.78:.38):(big?.52:0);
-    if(withBlessing||(!suppressPool&&(mob||!inCenter)&&Math.random()<chance)){
-      spawnBlessing(cx,cy,type==='heart'?'#ff9ec4':color);
+    const chance=big?.6:.28;
+    if(withBlessing||(!suppressPool&&Math.random()<chance)){
+      spawnBlessing(cx,type==='heart'?'#ff9ec4':color);
     }
 
     if(type==='willow'){
@@ -587,7 +553,6 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   }
   function launchSalvo(count=10,instant=false){
     if(!skyCanvas)return;
-    ensureSkySize();
     if(instant){
       // 3-point immediate grand burst + stage fountains + confetti burst
       spawnSkyBurst(skyWidth*rand(.14,.25),skyHeight*rand(.18,.34),true,'brocade',true);
@@ -609,83 +574,106 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
   }
   function burstAt(x,y){
-    if(!skyCanvas)return;
-    ensureSkySize();
-    if(!skyActive){startSky()}
+    if(!skyActive)return;
+    if(reduceMotion.matches){
+      skyBlessings=[];
+      drawStillSky(x,y);
+      return;
+    }
     if(skyBursts.length>=24)skyBursts.shift();
     skyBursts.push({x,y,age:0,life:.38,maxR:Math.min(skyWidth,skyHeight)*.24,color:'#ffe87a',ring:true});
     spawnSkyBurst(x,y,true,null,true);
     spawnConfettiWave(14);
   }
-  function wrapBlessing(text,maxChars){
-    const chars=Array.from(String(text||''));
-    if(chars.length<=maxChars)return [chars.join('')];
-    const lines=Math.ceil(chars.length/maxChars),per=Math.ceil(chars.length/lines),out=[];
-    for(let i=0;i<chars.length;i+=per)out.push(chars.slice(i,i+per).join(''));
+  function wrapBlessing(pen,text,maxWidth){
+    const width=s=>pen.measureText(s).width;
+    if(width(text)<=maxWidth)return [text];
+    // Prefer a phrase boundary and keep punctuation with the preceding phrase.
+    const phrases=text.split(/([，。！？、,!?])/);
+    for(let i=2;i<phrases.length;i+=2){
+      const a=phrases.slice(0,i).join(''),b=phrases.slice(i).join('').trim();
+      if(b&&Math.max(width(a),width(b))<=maxWidth)return [a,b];
+    }
+    const chars=Array.from(text),out=[];
+    const count=Math.ceil(width(text)/maxWidth);
+    const per=Math.ceil(chars.length/count);
+    for(let i=0;i<chars.length;i+=per)out.push(chars.slice(i,i+per).join('').trim());
     return out;
   }
-  function drawBlessingText(bl,p,mobSky){
-    const blessFontSize=clamp(Math.round(Math.min(skyWidth,skyHeight)*(mobSky?.068:.046)),23,40);
-    const maxTextW=Math.max(180,skyWidth-28);
-    const alpha=bl.age<.16?bl.age/.16:unit((1-p)*3.8);
-    if(alpha<=.01)return;
-    const pop=bl.age<.22?(0.6+0.48*Math.sin((bl.age/.22)*Math.PI*.62)):1.03-(p-.1)*.04;
-    const lift=p*(mobSky?28:34);
-    const liveBand=bl.slot==='top'?cachedTopBand:bl.slot==='bottom'?cachedBotBand:bl.band;
-    const band=liveBand||bl.band;
-    const bandKey=band?Math.round(band[1]-band[0]):0;
-    const layoutKey=skyWidth+'|'+bandKey;
-    if(bl._lk!==layoutKey){
-      const charsFor=size=>Math.max(6,Math.min(20,Math.floor(maxTextW/(size*1.02))));
-      let fs=bl.featured?Math.round(blessFontSize*1.18):blessFontSize;
-      let lines=wrapBlessing(bl.text,charsFor(fs));
-      if(band){
-        const fit=Math.floor((band[1]-band[0])/(lines.length*1.16));
-        const minFs=bl.featured?20:18;
-        const next=Math.max(minFs,Math.min(fs,fit));
-        if(next!==fs){fs=next;lines=wrapBlessing(bl.text,charsFor(fs));}
-      }
-      skyCtx.font=`700 ${fs}px Lucky,"PingFang SC","Microsoft YaHei",sans-serif`;
-      const widest=Math.max(...lines.map(line=>Math.min(maxTextW,skyCtx.measureText(line).width)));
-      bl._lk=layoutKey;bl._fs=fs;bl._lines=lines;bl._widest=widest;
+  // Rasterize a wish once. Repainting outlined, glowing glyphs every frame
+  // costs more than the particles on small devices.
+  function layoutWish(bl,areaHeight,maxWidth){
+    const stamp=document.createElement('canvas');
+    const pen=stamp.getContext('2d');
+    let fs=clamp(Math.round(Math.min(skyWidth,skyHeight)*(isMobileSky()?.063:.046)),22,38);
+    if(bl.featured)fs=Math.round(fs*1.2);
+    let lines,font;
+    do{
+      font='700 '+fs+'px "PingFang SC","Microsoft YaHei",sans-serif';
+      pen.font=font;
+      lines=wrapBlessing(pen,bl.text,maxWidth);
+      if(fs*1.3*lines.length<=areaHeight-6||fs<=15)break;
+      fs--;
+    }while(true);
+    const widest=Math.min(maxWidth,Math.max(...lines.map(line=>pen.measureText(line).width)));
+    const lineH=fs*1.3,total=lineH*lines.length;
+    const w=Math.ceil(widest+48),h=Math.ceil(total+48);
+    stamp.width=Math.ceil(w*skyScale);stamp.height=Math.ceil(h*skyScale);
+    pen.scale(skyScale,skyScale);
+    pen.font=font;pen.textAlign='center';pen.textBaseline='middle';pen.lineJoin='round';
+    pen.lineWidth=5;pen.strokeStyle='#4e1022';pen.shadowColor='#180714';pen.shadowBlur=8;
+    const gradient=pen.createLinearGradient(0,24,0,24+total);
+    gradient.addColorStop(0,'#fffef4');gradient.addColorStop(.55,'#ffeb98');gradient.addColorStop(1,'#ffbd43');
+    pen.fillStyle=gradient;
+    lines.forEach((line,i)=>{
+      const y=24+lineH*(i+.5);
+      pen.shadowColor='#180714';
+      pen.strokeText(line,w/2,y,maxWidth);
+      pen.shadowColor=bl.featured?'#ff9100':bl.color;
+      pen.fillText(line,w/2,y,maxWidth);
+    });
+    return {stamp,w,h,widest,total};
+  }
+  function drawBlessingText(bl,p){
+    const band=bl.featured?skyCenter:skyBands[bl.slot];
+    if(!band)return;
+    const available=band[1]-band[0];
+    if(available<46)return;
+    const maxWidth=Math.floor(Math.min(skyWidth-36,skyWidth*(bl.featured?.91:.86),840));
+    const key=[maxWidth,available,skyScale,skyHeight].join('|');
+    if(bl.layoutKey!==key){
+      bl.layout=layoutWish(bl,available,maxWidth);
+      bl.layoutKey=key;
     }
-    const fs=bl._fs,lines=bl._lines,widest=bl._widest;
-    const lineH=fs*1.16,totalH=lineH*lines.length;
+    const {stamp,w,h,widest,total}=bl.layout;
+    const pad=Math.min(skyWidth/2,widest/2+Math.max(20,skyWidth*.065));
+    const x=bl.featured?skyWidth/2:clamp(bl.x,pad,skyWidth-pad);
+    const y=(band[0]+band[1])/2-(p-.5)*Math.max(0,Math.min(34,available-total-8));
+    const pop=bl.age<.26?.9+.1*unit(bl.age/.26):1;
     skyCtx.save();
-    skyCtx.font=`700 ${fs}px Lucky,"PingFang SC","Microsoft YaHei",sans-serif`;
-    const baseX=bl.featured?skyWidth/2:bl.x;
-    const baseY=band?(band[0]+band[1])/2:bl.y;
-    const drawX=clamp(baseX,14+widest/2,skyWidth-14-widest/2);
-    const drawY=band
-      ?clamp(baseY-lift,band[0]+totalH/2,Math.max(band[0]+totalH/2,band[1]-totalH/2))
-      :clamp(baseY-lift,16+totalH/2,Math.max(16+totalH/2,skyHeight-18-totalH/2));
-    skyCtx.translate(drawX,drawY);
-    skyCtx.scale(pop,pop);
-    skyCtx.globalAlpha=alpha;
-    skyCtx.textAlign='center';skyCtx.textBaseline='middle';
-    skyCtx.lineJoin='round';
-    if(bl.featured){
-      const haloR=Math.max(widest*.62,totalH*1.4);
-      const hg=skyCtx.createRadialGradient(0,0,4,0,0,haloR);
-      hg.addColorStop(0,'rgba(255,196,64,.32)');hg.addColorStop(.55,'rgba(255,112,28,.12)');hg.addColorStop(1,'rgba(255,112,28,0)');
-      skyCtx.fillStyle=hg;skyCtx.beginPath();skyCtx.arc(0,0,haloR,0,tau);skyCtx.fill();
-    }
-    skyCtx.lineWidth=mobSky?6.5:6;
-    skyCtx.strokeStyle='#5e0803';
-    skyCtx.shadowColor='rgba(42,2,0,.96)';skyCtx.shadowBlur=mobSky?12:14;skyCtx.shadowOffsetY=2;
-    for(let li=0;li<lines.length;li++){
-      const ly=(li-(lines.length-1)/2)*lineH;
-      skyCtx.strokeText(lines[li],0,ly,maxTextW);
-    }
-    skyCtx.shadowColor=bl.featured?'#ffb000':bl.color;skyCtx.shadowBlur=mobSky?22:24;skyCtx.shadowOffsetY=0;
-    const tg=skyCtx.createLinearGradient(0,-totalH/2,0,totalH/2);
-    tg.addColorStop(0,'#fffef4');tg.addColorStop(.5,'#ffe866');tg.addColorStop(1,'#ff9d1c');
-    skyCtx.fillStyle=tg;
-    for(let li=0;li<lines.length;li++){
-      const ly=(li-(lines.length-1)/2)*lineH;
-      skyCtx.fillText(lines[li],0,ly,maxTextW);
-    }
+    skyCtx.globalAlpha=Math.min(unit(bl.age/.2),unit((1-p)*4));
+    skyCtx.translate(x,y);skyCtx.scale(pop,pop);
+    skyCtx.drawImage(stamp,-w/2,-h/2,w,h);
     skyCtx.restore();
+  }
+
+  // Reduced motion keeps an interactive night scene without a continuous loop.
+  function drawStillSky(x=skyWidth*.72,y=skyHeight*.28){
+    skyCtx.clearRect(0,0,skyWidth,skyHeight);
+    for(const d of skyDust){skyCtx.fillStyle='#ffde91';star(skyCtx,d.x,d.y,d.r*.64)}
+    const radius=Math.min(skyWidth,skyHeight)*.17;
+    for(const [cx,cy,color] of [[skyWidth*.19,skyHeight*.31,'#ff879b'],[x,y,'#ffe68b']]){
+      skyCtx.strokeStyle=skyCtx.fillStyle=color;
+      skyCtx.lineWidth=2;
+      for(let i=0;i<32;i++){
+        const angle=tau*i/32,r=radius*(i%2?.65:1);
+        const dx=r*Math.cos(angle),dy=r*Math.sin(angle);
+        skyCtx.beginPath();skyCtx.moveTo(cx+dx*.5,cy+dy*.5);skyCtx.lineTo(cx+dx*.92,cy+dy*.92);skyCtx.stroke();
+        star(skyCtx,cx+dx,cy+dy,3);
+      }
+    }
+    if(!skyBlessings.length)spawnBlessing(skyWidth/2,'#ffd854',undefined,true);
+    for(const bl of skyBlessings){bl.age=1;drawBlessingText(bl,.5)}
   }
   function tickSky(now){
     if(!skyActive||!skyCtx||document.hidden)return;
@@ -808,17 +796,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
     skyCtx.restore();
 
-    // 3. Glowing New Year blessing blooms rising from featured fireworks
-    const mobSky=isMobileSky();
-    if(skyBlessings.length)refreshPartyBands(false);
-    for(let i=skyBlessings.length-1;i>=0;i--){
-      const bl=skyBlessings[i];
-      bl.age+=dt;
-      if(bl.age>=bl.life){skyBlessings.splice(i,1);continue}
-      drawBlessingText(bl,bl.age/bl.life,mobSky);
-    }
-
-    // 4. Near layer: 3D shimmering gold-foil confetti & festive ribbons
+    // 3. Near layer: 3D shimmering gold-foil confetti & festive ribbons
     for(let i=skyConfetti.length-1;i>=0;i--){
       const cf=skyConfetti[i];
       cf.age+=dt;
@@ -839,39 +817,41 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       }
       skyCtx.restore();
     }
+    // 4. Keep the text above confetti and away from the controls.
+    for(let i=skyBlessings.length-1;i>=0;i--){
+      const bl=skyBlessings[i];
+      bl.age+=dt;
+      if(bl.age>=bl.life){skyBlessings.splice(i,1);continue}
+      drawBlessingText(bl,bl.age/bl.life);
+    }
     skyFrameId=requestAnimationFrame(tickSky);
   }
   function startSky(){
-    if(!skyCanvas)return;
+    if(!skyCtx)return;
+    cancelAnimationFrame(skyFrameId);
     ensureSkySize();
-    refreshPartyBands(true);
-    skyCanvas.classList.add('on');
     skyActive=true;skyRockets=[];skyBursts=[];skySparks=[];skyBlessings=[];skyTime=0;fountainLeft=0;
     initSkyAmbience();
+    if(reduceMotion.matches){drawStillSky();return}
     skyLast=performance.now();skyNext=skyLast+900;
     launchSalvo(11,true);
-    cancelAnimationFrame(skyFrameId);
     skyFrameId=requestAnimationFrame(tickSky);
   }
   function burstSky(){
-    if(!skyCanvas)return;
-    if(!skyActive){startSky();return}
+    if(!skyActive)return;
+    if(reduceMotion.matches){burstAt(skyWidth*rand(.55,.78),skyHeight*.28);return}
     launchSalvo(12,true);
   }
   function burstBlessing(text){
-    if(!skyCanvas)return;
+    if(!skyActive)return;
     const clean=String(text||'').trim().slice(0,24);
     ensureSkySize();
-    refreshPartyBands(true);
-    if(!skyActive){startSky()}
-    if(!clean){launchSalvo(12,true);return}
-    suppressText=clean;
-    clearTimeout(suppressTimer);
-    suppressTimer=setTimeout(()=>{suppressText=''},3000);
+    if(!clean){burstSky();return}
     // Featured custom blessing bursts at upper-center with twin companion salvos & fountains
     const cx=skyWidth*.5,cy=skyHeight*rand(.15,.23);
+    spawnBlessing(cx,'#ffd854',clean,true);
+    if(reduceMotion.matches){drawStillSky();return}
     spawnSkyBurst(cx,cy,true,'brocade',false,true);
-    spawnBlessing(cx,cy,'#ffd854',clean,true);
     spawnSkyBurst(skyWidth*rand(.14,.26),skyHeight*rand(.22,.36),true,'peony',false);
     spawnSkyBurst(skyWidth*rand(.74,.86),skyHeight*rand(.22,.36),true,'willow',false);
     spawnConfettiWave(44);
@@ -879,8 +859,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     fountainLeft=Math.max(fountainLeft,2.8);
     launchSalvo(10,false);
   }
+  reduceMotion.addEventListener?.('change',()=>{if(skyActive)startSky()});
   document.addEventListener('visibilitychange',()=>{
-    if(!skyActive)return;
+    if(!skyActive||reduceMotion.matches)return;
     if(document.hidden){
       cancelAnimationFrame(skyFrameId);
     }else{
@@ -892,12 +873,12 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
   });
   function stopSky(){
-    skyActive=false;fountainLeft=0;suppressText='';clearTimeout(suppressTimer);
+    skyActive=false;fountainLeft=0;
     cancelAnimationFrame(skyFrameId);
     skyRockets=[];skyBursts=[];skySparks=[];skyLanterns=[];skyConfetti=[];skyDust=[];skyBlessings=[];
     if(skyCanvas){
-      skyCanvas.classList.remove('on');
-      skyCtx?.clearRect(0,0,skyWidth,skyHeight);
+      skyCanvas.width=skyCanvas.height=1;
+      skyWidth=skyHeight=0;
     }
   }
 

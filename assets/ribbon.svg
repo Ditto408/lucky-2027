@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 80" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="silk" x2="0" y2="1">
+      <stop stop-color="#ff6036"/>
+      <stop offset=".25" stop-color="#eb3020"/>
+      <stop offset="1" stop-color="#bd1018"/>
+    </linearGradient>
+    <g id="tail">
+      <path d="M68 16 2 25l21 21L8 73l74-12Z" fill="#cd1714" stroke="#a22610" stroke-width="2" stroke-linejoin="round"/>
+      <path d="m7 29 40-5M13 67l38-6" fill="none" stroke="#ffbd49" stroke-width="3"/>
+      <path d="m57 11 28 51-30 15-10-35Z" fill="#93141a"/>
+    </g>
+    <path id="gem" d="M81 21q1 12 11 14-10 2-11 14-1-12-11-14 10-2 11-14Z" fill="#ffed87"/>
+  </defs>
+  <use href="#tail"/>
+  <use href="#tail" transform="translate(420 0) scale(-1 1)"/>
+  <path d="M45 12Q210-8 375 12l-10 64q-155-18-310 0Z" fill="url(#silk)" stroke="#a82914" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M47 17Q210-3 373 17M55 70Q210 52 365 70" fill="none" stroke="#ffd15c" stroke-width="3"/>
+  <use href="#gem"/>
+  <use href="#gem" transform="translate(420 0) scale(-1 1)"/>
+</svg>

@@ -18,9 +18,9 @@
   <link rel="preload" href="./assets/machine.webp" as="image">
   <link rel="preload" href="./assets/logotype.webp" as="image">
   <link rel="preload" href="./assets/cats.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=46">
-  <script defer src="./capsules.js?v=46"></script>
-  <script defer src="./app.js?v=46"></script>
+  <link rel="stylesheet" href="./style.css?v=47">
+  <script defer src="./capsules.js?v=47"></script>
+  <script defer src="./app.js?v=47"></script>
 </head>
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -37,6 +37,20 @@
         <path d="M20 7v23m-10-18 6 1m-6 4 6 1m8-5 6-1m-6 6 6-1" fill="none" stroke-linecap="round"/>
       </g>
       <path id="shine" d="M20 0Q22 18 40 20Q22 22 20 40Q18 22 0 20Q18 18 20 0Z"/>
+      <g id="notes" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M13 25V10l15-4v16m-15-8 15-4"/>
+        <g stroke="none" fill="currentColor"><ellipse cx="8.8" cy="25" rx="5.55" ry="4.25" transform="rotate(-17 9 25)"/><ellipse cx="23.8" cy="22" rx="5.55" ry="4.25" transform="rotate(-17 24 22)"/></g>
+      </g>
+      <g id="bloom" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round">
+        <path d="M20 4v7m0 14v11m-7-18H6m21 0h7M10 8l5 5m10 10 5 5m0-20-5 5M15 23l-5 5"/>
+        <path d="M3 12h.1M26 3h.1m10 21h.1M14 34h.1" stroke-width="3.6"/>
+        <path d="m20 13 1.6 3.4L25 18l-3.4 1.6L20 23l-1.6-3.4L15 18l3.4-1.6Z" fill="currentColor" stroke="none"/>
+      </g>
+      <g id="capsule" transform="rotate(-28 20 20)">
+        <circle cx="20" cy="20" r="16.5" stroke="currentColor" stroke-width="3" fill="none"/>
+        <path d="M4.5 21Q20 25 35.5 21A15.6 15.6 0 0 1 4.5 21Z" fill="currentColor"/>
+        <path d="m20 6 2.2 4.4 4.8.8-3.5 3.4.9 4.9-4.4-2.3-4.4 2.3.9-4.9-3.5-3.4 4.8-.8Z" fill="#ffdf61"/>
+      </g>
     </defs>
   </svg>
   <main id="stage">
@@ -44,21 +58,20 @@
     <nav aria-label="图鉴与声音">
       <button class="collection tool" id="collection" aria-label="打开好运咩图鉴">
         <svg viewBox="0 0 40 40" aria-hidden="true"><use href="#book"/></svg>
-        图鉴 <b id="count">0/6</b>
+        <span>图鉴</span><b id="count">0/6</b>
       </button>
       <button class="music tool" id="music" aria-label="打开声音" aria-pressed="false">
         <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M13 25V10l15-4v16m-15-8 15-4"/>
-          <g stroke="none" fill="currentColor"><ellipse cx="8.8" cy="25" rx="5.55" ry="4.25" transform="rotate(-17 9 25)"/><ellipse cx="23.8" cy="22" rx="5.55" ry="4.25" transform="rotate(-17 24 22)"/></g>
+          <use href="#notes"/>
           <g class="slash"><path d="M5 5l26 26" stroke="#fff4ca" stroke-width="6"/><path d="M5 5l26 26" stroke="#ce291d"/></g>
         </svg>
       </button>
     </nav>
     <div class="intro">
-      <h1><span class="year"><i></i>2027 新年快乐<i></i></span>
+      <h1><span class="year">2027 新年快乐</span>
         <img class="logo" src="./assets/logotype.webp" alt="好运扭蛋机" width="1296" height="432" fetchpriority="high" draggable="false">
       </h1>
-      <p class="tagline">2027 第一扭，哪只小羊来报喜？</p>
+      <p class="tagline" id="tagline">新年第一扭，哪只小羊来报喜？</p>
     </div>
     <div class="counter">
       <div class="plinth"></div>
@@ -74,18 +87,24 @@
       </button>
     </div>
     <div class="actions">
+      <button id="lineup" aria-label="查看六只好运咩的收集进度"></button>
       <button class="primary" id="spin">
-        <svg class="rotate" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16a14 14 0 0 1 25-4l2 4m0-10v10h-10M33 24a14 14 0 0 1-25 4l-2-4m0 10V24h10"/></svg>
-        <span id="cta">扭一下</span>
+        <svg class="rotate" viewBox="0 0 40 40" aria-hidden="true"><use href="#capsule"/></svg>
+        <span id="cta" aria-live="polite">扭一下</span>
       </button>
-      <p class="caption" id="caption">集齐 6 只好运咩，解锁满城烟花</p>
+      <p class="caption" id="caption">集齐 6 只，解锁满城烟花</p>
+      <button class="caption" id="sky-link" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#bloom"/></svg>去放烟花</button>
     </div>
   </main>
   <div id="overlay" hidden>
-    <section id="result" class="ticket" role="dialog" aria-modal="true" aria-labelledby="prize" hidden>
+    <section id="result" class="ticket" role="dialog" aria-modal="true" aria-labelledby="edition prize" aria-describedby="verse" hidden>
       <button type="button" class="close" aria-label="回到扭蛋机"></button>
-      <div class="stripe" id="edition"></div>
-      <div id="hero"><div class="aura"></div><span id="cat" class="kitten"></span></div>
+      <div class="stripe" id="edition" aria-live="polite"></div>
+      <div id="hero">
+        <div class="aura"></div><span id="cat" class="kitten"></span>
+        <button type="button" id="prev-card" class="browse" aria-label="上一只" hidden></button>
+        <button type="button" id="next-card" class="browse" aria-label="下一只" hidden></button>
+      </div>
       <h2 id="prize"></h2>
       <p class="wish" id="verse"></p>
       <div class="tear"></div>
@@ -94,38 +113,55 @@
         <button id="again" class="primary">再扭一次</button>
       </div>
       <div class="result-actions">
-        <button id="copy" class="copy" type="button">复制祝福</button>
-        <button id="save" class="copy save" type="button">保存签图</button>
+        <button id="copy" class="copy" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4a1 1 0 0 0-1-1H6a3 3 0 0 0-3 3v8a1 1 0 0 0 1 1h1"/></svg>
+          <span>复制祝福</span>
+        </button>
+        <button id="save" class="copy" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M3 15v3a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-3"/></svg>
+          <span>保存签图</span>
+        </button>
       </div>
     </section>
-    <section id="album" class="ticket" role="dialog" aria-labelledby="albumtitle" aria-modal="true" hidden>
+    <section id="album" class="ticket" role="dialog" aria-labelledby="albumtitle" aria-describedby="tip" aria-modal="true" hidden>
       <button type="button" class="close" aria-label="回到扭蛋机"></button>
       <h2 id="albumtitle">好运咩图鉴</h2>
       <p id="tip"></p>
       <div id="grid"></div>
-      <button class="primary" id="back">去扭蛋</button>
-      <button class="album-reset" id="reset-album" type="button" hidden>重新集齐</button>
+      <div class="album-foot">
+        <button class="primary" id="back">去扭蛋</button>
+        <button class="album-reset" id="reset-album" type="button" hidden>重新集齐</button>
+      </div>
     </section>
   </div>
   <canvas id="effects" aria-hidden="true"></canvas>
   <p id="status" role="status" aria-live="polite"></p>
-  <canvas id="sky" aria-hidden="true"></canvas>
   <div id="party" hidden role="dialog" aria-modal="true" aria-labelledby="party-title">
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <header class="party-head">
+      <button id="party-close" class="night-tool" type="button" aria-label="回到扭蛋机">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-7 7 7 7M4 12h16"/></svg>
+      </button>
+      <h2 id="party-title">2027 新年快乐</h2>
+      <button class="music night-tool" id="party-music" type="button" aria-label="打开声音" aria-pressed="false">
+        <svg viewBox="0 0 36 36" aria-hidden="true"><use href="#notes"/><path class="slash" d="M5 5l26 26" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <button id="night-sky" aria-label="在夜空中放烟花" type="button"></button>
     <div class="party-card">
-      <span class="party-badge">2027 · 新年快乐</span>
-      <div class="party-sheep" id="party-sheep"></div>
-      <h2 id="party-title">六只好运咩<br>全员到齐</h2>
-      <p class="party-sub">六份好运都到齐了，今年稳了</p>
+      <div class="party-sheep" id="party-sheep" aria-hidden="true"></div>
+      <p class="party-sub">六只好运咩到齐啦，点点夜空放烟花</p>
+      <button id="party-again" class="primary" type="button"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#bloom"/></svg>写祝福</button>
       <form id="bless-form" class="bless-form" hidden>
         <div class="bless-row">
-          <input id="bless-input" class="bless-input" type="text" maxlength="20" enterkeyhint="send" aria-label="写一句 2027 祝福" placeholder="写一句 2027 祝福，随烟花升空…" autocomplete="off">
-          <button id="bless-send" class="bless-send" type="submit">发射</button>
+          <input id="bless-input" class="bless-input" type="text" maxlength="20" enterkeyhint="send" aria-label="写一句 2027 祝福" aria-describedby="bless-hint" placeholder="写一句新年祝福…" autocomplete="off">
+          <span id="remaining">0/20</span>
+          <button id="bless-send" class="bless-send" type="submit" disabled>发射</button>
         </div>
+        <p id="bless-hint">祝福会公开到 GitHub，请勿填写个人信息</p>
+        <button id="cancel-bless" type="button">收起</button>
       </form>
-      <div class="party-buttons">
-        <button id="party-again" class="primary" type="button">发送祝福</button>
-        <button id="party-close" class="party-ghost" type="button">继续玩</button>
-      </div>
+      <p id="sent" role="status"></p>
     </div>
   </div>
   <div id="poster-modal" hidden role="dialog" aria-modal="true" aria-label="长按保存好运签">
