@@ -6,7 +6,7 @@
   // 填入免登录持久化接口地址（如免费 Cloudflare Worker），游客无需登录 GitHub 即可直接写入
   const BLESSING_API='https://lucky-2027-blessing.481916424.workers.dev/';
   const cards=[
-    ['暴富咩','财运','钱包吃撑了','愿你今年数钱数到手酸，\n花钱不用再做阅读理解。'],
+    ['暴富咩','财运','钱包吃撑了','愿你今年数钱数到手酸'],
     ['好眠咩','好梦','被窝批准了','愿你闹钟响前自然醒，\n醒来发现今天还放假。'],
     ['锦鲤咩','手气','好运插队了','愿你抢票不用候补，\n喜欢的事，次次都有下文。'],
     ['下班咩','自由','到点就溜了','愿你烦恼已读不回，\n快乐准时下班来接你。'],
@@ -68,25 +68,9 @@
   const posterModal=$('poster-modal'),posterImg=$('poster-img');
   const themeColor=document.querySelector('meta[name="theme-color"]');
   const dayColor=themeColor.content;
-  const engine=toyEngine(machine,$('tank'),$('effects'),$('sky'));
-  // Some embedded browsers report reduced motion even during interactive
-  // play. Let the visitor opt in for this tab without changing system settings.
-  const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
-  const motionKey='lucky-sheep-2027.full-motion';
-  let fullMotion=false;
-  try{fullMotion=sessionStorage.getItem(motionKey)==='1'}catch{}
-  function applyMotion(){
-    document.documentElement.classList.toggle('full-motion',fullMotion);
-    engine.setReducedMotion(motionQuery.matches&&!fullMotion);
-    for(const toggle of [$('motion'),$('party-motion')])toggle.setAttribute('aria-pressed',String(fullMotion));
-  }
-  $('motion').onclick=$('party-motion').onclick=()=>{
-    fullMotion=!fullMotion;
-    try{sessionStorage.setItem(motionKey,fullMotion?'1':'0')}catch{}
-    applyMotion();
-  };
-  motionQuery.addEventListener?.('change',applyMotion);
-  applyMotion();
+  const engine=toyEngine(machine,$('tank'),$('effects'));
+  const sky=fireworkSky($('sky'),$('night-sky'),$('sky-text'),$('sky-sender'));
+  const nightClouds=new Image();
 
   // Preload and decode sprite sheet ahead of the first draw and poster export.
   const spriteImg=new Image();
@@ -145,8 +129,11 @@
     finally{if(id)clearTimeout(id)}
   }
   function syncBlessingPool(){
-    const merged=[...new Set([...myBlessings,...ghBlessings])];
-    engine.setBlessings(merged.length>=6?merged:[...merged,...defaultBlessings]);
+    // Collapse the earlier two-part fortune in local and public feeds.
+    // Keep the original submissions and unrelated messages intact.
+    const shortFortune=s=>/^愿你今年数钱数到手酸[，,\s]*花钱不用再?做阅读理解[呀啦啊！!。.\s]*$/.test(s)?cards[0][3]:s;
+    const merged=[...new Set([...myBlessings,...ghBlessings].map(shortFortune))];
+    sky.setBlessings(merged.length>=6?merged:[...merged,...defaultBlessings]);
   }
   async function fetchGitHubPublicBlessings(){
     const res=await fetchWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
@@ -215,7 +202,7 @@
       savePendingBlessings();
     }
     if(lastSubmit.text===text&&lastSubmit.revision===messageRevision&&!party.hidden){
-      $('sent').textContent=ok?'祝福已公开，愿你心愿成真！':'已在本机绽放，未公开';
+      $('sent').textContent=ok?'祝福已公开，大家都能看到啦！':'已在本机绽放，未公开';
     }
   }
   async function flushPendingBlessings(){
@@ -268,7 +255,7 @@
     });
   }
 
-  const audios=[$('tune'),$('turn'),...boomPool];
+  const audios=[$('turn'),...boomPool];
   function flash(text){
     clearTimeout(timer);$('status').textContent=text;
     timer=setTimeout(()=>{$('status').textContent=''},2400);
@@ -305,6 +292,7 @@
     position(art,id);
     return art;
   }
+  const sheepWishes=[cards[0][3],'愿你醒来就有好消息','喜欢的事，次次都有下文','快乐准时下班来接你','愿你的每一句话都有回应','愿你有钱、有闲、有人惦记'];
   // Reuse the same sprites in all three views. Keep the sixth design a surprise.
   cards.forEach(([,kind],id)=>{
     const token=document.createElement('span');
@@ -312,7 +300,21 @@
     token.setAttribute('aria-hidden','true');
     token.append(sheep(id));
     lineup.append(token);
-    partySheep.append(sheep(id));
+    const mascot=document.createElement('button');
+    mascot.type='button';
+    mascot.className='mascot';
+    mascot.setAttribute('aria-label',cards[id][0]+'送祝福');
+    mascot.title=cards[id][0];
+    mascot.append(sheep(id));
+    mascot.onclick=()=>{
+      haptic(12);playBoom(.7);
+      sky.cheer(id,cards[id][0],sheepWishes[id]);
+      mascot.classList.remove('cheering');
+      void mascot.offsetWidth;
+      mascot.classList.add('cheering');
+    };
+    mascot.addEventListener('animationend',()=>mascot.classList.remove('cheering'));
+    partySheep.append(mascot);
     const item=document.createElement('button'),pod=document.createElement('span');
     item.className='slot';
     pod.className='pod';pod.append(sheep(id));
@@ -335,12 +337,16 @@
   }
   function update(){
     const n=found.size;
+    if(n>=5||unlockedParty){
+      const src=matchMedia('(max-aspect-ratio:1/1)').matches?'assets/night-tall.webp':'assets/night-wide.webp';
+      if(nightClouds.getAttribute('src')!==src)nightClouds.src=src;
+    }
     $('count').textContent=n+'/6';
     $('progress').textContent='图鉴 '+n+'/6';
     $('cta').textContent=n?'再扭一次':'扭一下';
     $('tagline').textContent=n===0?'新年第一扭，哪只小羊来报喜？':
       n===6?'六只好运咩，六份祝福都到啦！':n===5?'还差最后一只，马上就集齐啦！':'下一只小羊，会带来什么好运？';
-    $('caption').textContent=(n?'再集 '+(6-n)+' 只':'集齐 6 只')+'，解锁满城烟花';
+    $('caption').textContent=(n?'再集 '+(6-n)+' 只':'集齐 6 只')+'，解锁漫天烟花';
     $('caption').hidden=unlockedParty;
     skyLink.hidden=!unlockedParty;
     $('tip').textContent=n===6?'全员到齐！点小羊重温祝福':n?'已集齐 '+n+' / 6，点小羊查看好运签':'每轮六只不重复，集齐就能放烟花';
@@ -357,16 +363,13 @@
       item.setAttribute('aria-label',got?'查看'+name+'的祝福':kind+'，未收集');
     });
   }
-  function play(track,volume,fromStart){
+  function playTurn(){
     if(!music||document.hidden)return;
+    const track=$('turn');
     try{
-      track.volume=volume;
-      if(fromStart&&track.readyState>0)track.currentTime=0;
-      const playing=track.play();
-      playing?.catch(e=>{
-        if(e.name==='AbortError'||!music||document.hidden||track!==$('tune'))return;
-        toggle(false);flash('请再点一次开启声音');
-      });
+      track.volume=.86;
+      if(track.readyState>0)track.currentTime=0;
+      track.play()?.catch(()=>{});
     }catch{}
   }
   function silence(){audios.forEach(a=>a.pause())}
@@ -374,11 +377,10 @@
     music=next;
     for(const control of [sound,$('party-music')]){
       control.setAttribute('aria-pressed',String(music));
-      control.setAttribute('aria-label',music?'关闭声音':'打开声音');
+      control.setAttribute('aria-label',music?'关闭音效':'打开音效');
     }
     if(!music){silence();return}
-    play($('tune'),.44,false);
-    for(const a of audios.slice(1)){
+    for(const a of audios){
       if(a.readyState===0){a.preload='auto';a.load()}
       if(!a._unlocked){
         a._unlocked=true;
@@ -388,9 +390,7 @@
   }
   sound.onclick=$('party-music').onclick=()=>toggle(!music);
   window.addEventListener('pagehide',silence);
-  const resume=()=>{if(document.hidden)silence();else play($('tune'),.44,false)};
-  document.addEventListener('visibilitychange',resume);
-  window.addEventListener('pageshow',e=>{if(e.persisted)resume()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)silence()});
   function show(panel,origin){
     if(sheet.hidden&&party.hidden)focusBefore=origin||document.activeElement;
     stage.setAttribute('inert','');
@@ -427,16 +427,16 @@
     // The night scene is opaque. Don't composite the blurred machine behind
     // every firework frame on mobile WebViews.
     stage.hidden=true;
-    themeColor.content='#160f32';
+    themeColor.content='#0d1240';
     party.hidden=false;
     party.scrollTop=0;
     playBoom(.82);
-    engine.startSky();
+    sky.startSky();
     $('party-again')?.focus({preventScroll:true});
   }
   function closeParty(){
     messageRevision++;
-    engine.stopSky();
+    sky.stopSky();
     themeColor.content=dayColor;
     stage.hidden=false;
     party.hidden=true;
@@ -473,7 +473,7 @@
     if(result.hidden)show(result,origin);
     if(fresh){
       fireworks(complete||id===5,id);
-      if(complete)flash('六只集齐，满城烟花送给你！');
+      if(complete)flash('六只集齐，漫天烟花送给你！');
     }
   }
   function browse(step){
@@ -637,8 +637,9 @@
 
       c.font='700 36px system-ui,"PingFang SC","Microsoft YaHei",sans-serif';
       c.fillStyle=theme?theme.ink:'#791c14';
-      lines.split('\n').forEach((line,idx)=>{
-        c.fillText(line,W/2,cy+758+idx*60);
+      const verses=lines.split('\n');
+      verses.forEach((line,idx)=>{
+        c.fillText(line,W/2,cy+788+(idx-(verses.length-1)/2)*60);
       });
 
       c.save();
@@ -696,7 +697,7 @@
     blessInput.value='';
     setComposing(false);
     $('party-again').focus({preventScroll:true});
-    engine.burstBlessing(text);
+    sky.burstBlessing(text);
 
     // Local playback is immediate. A late reply must not overwrite the next wish.
     const revision=++messageRevision;
@@ -735,12 +736,12 @@
     rolling=true;
     stage.classList.add('spinning');
     const id=draw();
-    button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=$('motion').disabled=true;
+    button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=true;
     button.setAttribute('aria-busy','true');
     machine.setAttribute('aria-busy','true');
     $('cta').textContent='转运中';
     haptic(18);
-    play($('turn'),.86,true);
+    playTurn();
     engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
@@ -749,7 +750,7 @@
       update();
       rolling=false;
       stage.classList.remove('spinning');
-      button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=$('motion').disabled=false;
+      button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=false;
       button.removeAttribute('aria-busy');
       machine.removeAttribute('aria-busy');
       prize(id,true,complete,origin);
@@ -821,10 +822,10 @@
   $('night-sky').onclick=e=>{
     haptic(10);
     playBoom(.68);
-    if(e.detail===0)engine.burstSky();
+    if(e.detail===0&&!e.clientX&&!e.clientY)sky.burstSky();
     else{
       const rect=$('sky').getBoundingClientRect();
-      engine.burstAt(e.clientX-rect.left,e.clientY-rect.top);
+      sky.burstAt(e.clientX-rect.left,e.clientY-rect.top);
     }
   };
   $('poster-close')?.addEventListener('click',closePoster);
