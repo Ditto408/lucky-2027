@@ -18,13 +18,41 @@
   <link rel="preload" href="./assets/machine.webp" as="image">
   <link rel="preload" href="./assets/logotype.webp" as="image">
   <link rel="preload" href="./assets/cats.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=47">
-  <script defer src="./capsules.js?v=47"></script>
-  <script defer src="./app.js?v=47"></script>
+  <link rel="stylesheet" href="./style.css?v=48">
+  <script defer src="./capsules.js?v=48"></script>
+  <script defer src="./app.js?v=48"></script>
 </head>
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
     <defs>
+      <!-- Clip inside the white matte of the 1086 × 1448 fairground machine.
+           The two inner contours let the background show through the tassels. -->
+      <clipPath id="toy-outline" clipPathUnits="objectBoundingBox">
+        <path transform="scale(.0009208103 .0006906077)" clip-rule="evenodd" d="
+          M543 2 Q528 3 520 27 Q503 48 495 74 Q465 72 435 80
+          C384 -11 269 -26 211 53 Q166 120 205 204 Q175 225 158 262
+          C99 270 85 350 155 391 Q141 395 138 411 Q112 411 106 433
+          Q107 448 130 460 Q116 476 120 490 Q96 509 77 556
+          Q99 584 134 589 Q119 607 119 639 Q60 796 114 940
+          Q103 968 117 989 L130 1039 Q68 1162 73 1295
+          C57 1345 87 1379 127 1386 Q122 1428 141 1439
+          C164 1449 224 1448 244 1438 Q260 1432 262 1400
+          Q543 1410 822 1400 Q824 1432 840 1438
+          C860 1448 920 1449 943 1439 Q962 1428 957 1386
+          C997 1379 1027 1345 1011 1295 Q1016 1162 954 1039
+          L967 989 Q981 968 970 940 Q1024 796 965 639
+          Q965 607 950 589 Q985 584 1007 556 Q988 509 964 490
+          Q968 476 954 460 Q977 448 978 433 Q972 411 946 411
+          Q943 395 929 391 C999 350 985 270 926 262
+          Q909 225 879 204 Q918 120 873 53 C815 -26 700 -11 649 80
+          Q621 72 592 74 Q584 48 567 27 Q558 3 543 2 Z
+          M173 404 L185 413 Q178 442 195 453 L217 471 Q182 488 179 524
+          L157 535 Q159 512 151 496 Q164 474 152 459
+          Q184 466 171 431 Q177 417 173 404 Z
+          M911 404 L899 413 Q906 442 889 453 L867 471 Q902 488 905 524
+          L927 535 Q925 512 933 496 Q920 474 932 459
+          Q900 466 913 431 Q907 417 911 404 Z"/>
+      </clipPath>
       <g id="sheep">
         <path d="M12.5 13.5c-3.1-1.3-6.6.4-7 3.5-.3 2.2 1.2 4 3.2 4.5-.3 2.7.8 5.6 3.2 7.4 2.2 1.7 5.2 2.3 8.1 2.3s5.9-.6 8.1-2.3c2.4-1.8 3.5-4.7 3.2-7.4 2-.5 3.5-2.3 3.2-4.5-.4-3.1-3.9-4.8-7-3.5-1.3-2.5-4.3-4-7.5-4s-6.2 1.5-7.5 4Z"/>
         <circle cx="15.8" cy="21" r="1.9" fill="#e62316"/>
@@ -76,7 +104,7 @@
     <div class="counter">
       <div class="plinth"></div>
       <button id="machine" aria-label="转动醒狮小羊扭蛋机，抽一只好运咩">
-        <img class="toy" src="./assets/machine.webp" width="1086" height="1448" alt="" fetchpriority="high" draggable="false">
+        <span class="housing"><img class="toy" src="./assets/machine.webp" width="1086" height="1448" alt="" fetchpriority="high" draggable="false"></span>
         <canvas id="tank" width="956" height="380" aria-hidden="true"></canvas>
         <div class="glass"></div>
         <span class="dial"><span class="crank"><span><svg viewBox="0 0 40 40"><use href="#sheep"/></svg></span></span></span>
@@ -92,8 +120,11 @@
         <svg class="rotate" viewBox="0 0 40 40" aria-hidden="true"><use href="#capsule"/></svg>
         <span id="cta" aria-live="polite">扭一下</span>
       </button>
-      <p class="caption" id="caption">集齐 6 只，解锁满城烟花</p>
-      <button class="caption" id="sky-link" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#bloom"/></svg>去放烟花</button>
+      <div class="action-foot">
+        <p class="caption" id="caption">集齐 6 只，解锁满城烟花</p>
+        <button class="caption" id="sky-link" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#bloom"/></svg>去放烟花</button>
+        <button class="motion-switch caption" id="motion" type="button" aria-pressed="false">完整动效</button>
+      </div>
     </div>
   </main>
   <div id="overlay" hidden>
@@ -150,7 +181,7 @@
     <button id="night-sky" aria-label="在夜空中放烟花" type="button"></button>
     <div class="party-card">
       <div class="party-sheep" id="party-sheep" aria-hidden="true"></div>
-      <p class="party-sub">六只好运咩到齐啦，点点夜空放烟花</p>
+      <p class="party-sub"><span>六只好运咩到齐啦，</span>点点夜空放烟花<button class="motion-switch" id="party-motion" type="button" aria-pressed="false">完整动效</button></p>
       <button id="party-again" class="primary" type="button"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#bloom"/></svg>写祝福</button>
       <form id="bless-form" class="bless-form" hidden>
         <div class="bless-row">

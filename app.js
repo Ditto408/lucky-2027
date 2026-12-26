@@ -69,6 +69,24 @@
   const themeColor=document.querySelector('meta[name="theme-color"]');
   const dayColor=themeColor.content;
   const engine=toyEngine(machine,$('tank'),$('effects'),$('sky'));
+  // Some embedded browsers report reduced motion even during interactive
+  // play. Let the visitor opt in for this tab without changing system settings.
+  const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
+  const motionKey='lucky-sheep-2027.full-motion';
+  let fullMotion=false;
+  try{fullMotion=sessionStorage.getItem(motionKey)==='1'}catch{}
+  function applyMotion(){
+    document.documentElement.classList.toggle('full-motion',fullMotion);
+    engine.setReducedMotion(motionQuery.matches&&!fullMotion);
+    for(const toggle of [$('motion'),$('party-motion')])toggle.setAttribute('aria-pressed',String(fullMotion));
+  }
+  $('motion').onclick=$('party-motion').onclick=()=>{
+    fullMotion=!fullMotion;
+    try{sessionStorage.setItem(motionKey,fullMotion?'1':'0')}catch{}
+    applyMotion();
+  };
+  motionQuery.addEventListener?.('change',applyMotion);
+  applyMotion();
 
   // Preload and decode sprite sheet ahead of the first draw and poster export.
   const spriteImg=new Image();
@@ -406,6 +424,9 @@
     $('status').textContent='';
     setComposing(false);
     stage.setAttribute('inert','');
+    // The night scene is opaque. Don't composite the blurred machine behind
+    // every firework frame on mobile WebViews.
+    stage.hidden=true;
     themeColor.content='#160f32';
     party.hidden=false;
     party.scrollTop=0;
@@ -417,6 +438,7 @@
     messageRevision++;
     engine.stopSky();
     themeColor.content=dayColor;
+    stage.hidden=false;
     party.hidden=true;
     setComposing(false);
     $('status').textContent='';
@@ -713,7 +735,7 @@
     rolling=true;
     stage.classList.add('spinning');
     const id=draw();
-    button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=true;
+    button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=$('motion').disabled=true;
     button.setAttribute('aria-busy','true');
     machine.setAttribute('aria-busy','true');
     $('cta').textContent='转运中';
@@ -727,7 +749,7 @@
       update();
       rolling=false;
       stage.classList.remove('spinning');
-      button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=false;
+      button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=$('motion').disabled=false;
       button.removeAttribute('aria-busy');
       machine.removeAttribute('aria-busy');
       prize(id,true,complete,origin);
@@ -800,7 +822,10 @@
     haptic(10);
     playBoom(.68);
     if(e.detail===0)engine.burstSky();
-    else engine.burstAt(e.clientX,e.clientY);
+    else{
+      const rect=$('sky').getBoundingClientRect();
+      engine.burstAt(e.clientX-rect.left,e.clientY-rect.top);
+    }
   };
   $('poster-close')?.addEventListener('click',closePoster);
   posterModal?.addEventListener('click',e=>{if(e.target===posterModal)closePoster()});

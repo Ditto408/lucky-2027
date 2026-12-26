@@ -27,7 +27,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   let width,height,frameId,serial=0,machineRect;
   let skyWidth=0,skyHeight=0,skyScale=1,skyFrameId=0,skyActive=false,skyRockets=[],skyBursts=[],skyLast=0,skyNext=0;
-  const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  let reduced=false;
   const field=document.getElementById('night-sky');
   let skyBands=[],skyCenter=null,resizeFrame=0;
 
@@ -51,11 +51,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       width=w;height=h;
       fitCanvas(canvas,ctx,w,h,Math.min(w,h)<520?1.6:2);
     }
-    machineRect=machine.getBoundingClientRect();
-    if(skyActive){
-      ensureSkySize();
-      if(reduceMotion.matches)drawStillSky();
-    }
+    // Measure the stationary stand, not the bounding box of the rocking toy.
+    machineRect=machine.parentElement.getBoundingClientRect();
+    if(skyActive)ensureSkySize();
   }
   function scheduleResize(){
     if(!resizeFrame)resizeFrame=requestAnimationFrame(resize);
@@ -105,8 +103,10 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   }
 
   function clipChamber(c){
-    c.beginPath();c.moveTo(119,11);c.lineTo(830,11);c.bezierCurveTo(921,12,958,310,874,370);
-    c.lineTo(83,370);c.bezierCurveTo(0,303,34,51,119,11);c.closePath();c.clip();
+    c.beginPath();c.moveTo(119,11);c.lineTo(830,11);
+    c.bezierCurveTo(911,13,926,320,874,368);
+    c.lineTo(528,368);c.quadraticCurveTo(477,334,429,368);
+    c.lineTo(83,368);c.bezierCurveTo(28,320,44,13,119,11);c.closePath();c.clip();
   }
 
   // Pre-render static background capsules + tint onto an offscreen canvas.
@@ -119,8 +119,24 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   bgCtx.fillStyle='#3a0d1244';bgCtx.fillRect(0,0,TW,TH);
   bgCtx.restore();
 
-  const bottomGrad=t.createLinearGradient(0,320,0,378);
-  bottomGrad.addColorStop(0,'#0d254000');bottomGrad.addColorStop(1,'#48281475');
+  const bottomGrad=t.createLinearGradient(0,10,0,370);
+  bottomGrad.addColorStop(0,'#041f22b0');bottomGrad.addColorStop(.18,'#041f2200');
+  bottomGrad.addColorStop(.76,'#092a3000');bottomGrad.addColorStop(1,'#071e25a3');
+  const roundGlass=t.createLinearGradient(45,0,TW-45,0);
+  for(const [pos,color] of [[0,'#efffff70'],[.06,'#dcfaff26'],[.19,'#dcfaff00'],[.81,'#dcfaff00'],[.94,'#dcfaff26'],[1,'#efffff70']]){
+    roundGlass.addColorStop(pos,color);
+  }
+
+  // Six reusable shells. Drawing gradients and clipping both halves of all
+  // fifteen balls on every frame can stall the first shake in mobile WebViews.
+  const shells=colors.map((_,id)=>{
+    const sprite=document.createElement('canvas');
+    sprite.width=sprite.height=Math.ceil(144*tankScale);
+    const pen=sprite.getContext('2d');
+    const r=sprite.width/2;
+    shell(pen,r,r,r-1,0,id);
+    return sprite;
+  });
 
   // Include 1 secret red-gold capsule (id: 5) inside the chamber for visual anticipation.
   const balls=Array.from({length:15},(_,i)=>({
@@ -166,22 +182,26 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     t.drawImage(bgTank,0,0,TW,TH);
     for(const b of balls){
       t.fillStyle='#4a140c5a';t.beginPath();t.arc(b.x+4,b.y+7,b.r*1.035,0,tau);t.fill();
-      shell(t,b.x,b.y,b.r,b.angle,b.id);
+      t.save();t.translate(b.x,b.y);t.rotate(b.angle);
+      t.drawImage(shells[b.id],-b.r,-b.r,b.r*2,b.r*2);
+      t.restore();
     }
-    t.fillStyle=bottomGrad;t.fillRect(0,314,TW,66);
+    t.fillStyle=bottomGrad;t.fillRect(0,0,TW,TH);
+    t.fillStyle=roundGlass;t.fillRect(0,0,TW,TH);
     t.restore();
   }
   for(let i=0;i<390;i++)advance(1/120);
   drawTank();
 
-  function animate(ms,render,done){
+  function animate(ms,render,done,maxStep=Infinity){
     cancelAnimationFrame(frameId);
-    const key=++serial,begin=performance.now();
-    let prev=begin;
+    const key=++serial;
+    let prev=performance.now(),elapsed=0;
     function tick(now) {
       if(key!==serial)return;
-      const elapsed=Math.min(ms,Math.max(0,now-begin));
-      ctx.clearRect(0,0,width,height);render(elapsed/1000,Math.min(.066,(now-prev)/1000));
+      const step=clamp(now-prev,0,maxStep);
+      elapsed=Math.min(ms,elapsed+step);
+      ctx.clearRect(0,0,width,height);render(elapsed/1000,Math.min(.066,step/1000));
       prev=now;
       if(elapsed<ms)frameId=requestAnimationFrame(tick);
       else{ctx.clearRect(0,0,width,height);done?.()}
@@ -190,14 +210,14 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   }
 
   function spin(index,onDrop,done){
-    if(reduceMotion.matches){
-      animate(180,()=>{},()=>{onDrop();done()});
-      return;
-    }
+    // Keep direct feedback on every tap. Reduced motion softens the tilt,
+    // removes the flash and big zoom, and still shows the ball coming out.
+    const gentle=reduced;
+    const force=gentle?.52:1;
     let shake2=false,shake3=false,clicked=false,bank=0;
-    machineRect=machine.getBoundingClientRect();
+    machineRect=machine.parentElement.getBoundingClientRect();
     machine.classList.add('spinning');
-    shake(1.38);
+    shake(1.38*force);
     const spinBurst=Array.from({length:16},(_,i)=>({
       a:tau*i/16+rand(-.14,.14),
       dist:rand(.42,.86),
@@ -212,18 +232,23 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       size:rand(5,index===5?11:8.5),
       color:index===5?(i%2?'#ffe666':'#ff5a36'):flakes[i%flakes.length]
     }));
-    animate(1680,(s,dt)=>{
-      if(!shake2&&s>.34){shake(1.08);shake2=true}
-      if(!shake3&&s>.66){shake(.72);shake3=true}
+    animate(gentle?1220:1680,(s,dt)=>{
+      if(!shake2&&s>.34){shake(1.08*force);shake2=true}
+      if(!shake3&&s>.66){shake(.72*force);shake3=true}
+      // One clock for the cabinet, crank and physics. Settle before the
+      // capsule leaves the chute, even if CSS animations are disabled.
+      const amplitude=1-unit((s-.45)/.37);
+      const tilt=Math.sin(s*tau/(gentle?.52:.34))*amplitude*(gentle?1.15:3.3);
+      machine.style.transform='rotate('+tilt+'deg)';
       bank+=dt;
       while(bank>=1/120){advance(1/120);bank-=1/120}
       drawTank();
-      crank.style.transform='rotate('+(-35+720*(1-(1-unit(s/.96))**2.2))+'deg)';
+      crank.style.transform='rotate('+(-35+(gentle?360:720)*(1-(1-unit(s/.96))**2.2))+'deg)';
       const m=machineRect;
       const mx=m.left+m.width*.5, my=m.top+m.height*.52;
       const dialX=m.left+m.width*.65, dialY=m.top+m.height*.82;
       // Immediate tactile visual burst from t=0 so mobile taps feel snappy and exciting.
-      if(s<.86){
+      if(!gentle&&s<.86){
         const p=unit(s/.86), ringR=m.width*(.22+p*.52);
         ctx.save();
         ctx.globalAlpha=(1-p)*.65;
@@ -247,7 +272,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
         ctx.restore();
       }
       const r0=m.width*.085, slot=m.left+m.width*.346, base=m.top+m.height*.91;
-      if(s>.58&&s<1.12){
+      if(!gentle&&s>.58&&s<1.12){
         const sp=unit((s-.58)/.54);
         const sg=ctx.createRadialGradient(slot,base-r0,0,slot,base-r0,r0*2.6);
         sg.addColorStop(0,'rgba(255,244,170,.85)');
@@ -260,7 +285,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       if(s<.72)return;
       const v=unit((s-.72)/.32);
       if(v===1&&!clicked){clicked=true;onDrop()}
-      const u=unit((s-1.04)/.44),lift=u*u*(3-2*u);
+      const u=gentle?0:unit((s-1.04)/.44),lift=u*u*(3-2*u);
       const targetR=width<520?Math.min(width*.25,height*.165):Math.min(width*.191,height*.138);
       const r=mix(r0,targetR,lift);
       const x=mix(slot,width/2,lift);
@@ -301,22 +326,20 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       }
       if(v<1)ctx.restore();
     },()=>{
-      machine.classList.remove('spinning');
-      crank.style.removeProperty('transform');
+      resetMachine();
       for(let i=0;i<90;i++)advance(1/120);
       drawTank();done();
-    });
+    },135);
   }
 
   function celebrate(big,theme=0) {
-    if(reduceMotion.matches)return;
     const unitSize=Math.min(width,height);
     const palette=prizePalettes[theme]||flakes;
-    const flecks=Array.from({length:big?107:54},(_,i)=>{
+    const flecks=Array.from({length:reduced?0:big?107:54},(_,i)=>{
       const a=rand(0,tau),r=rand(.32,.86)*unitSize;
       return {vx:Math.cos(a)*r,vy:Math.sin(a)*r-height*.35,spin:rand(4,12),color:palette[i%palette.length],size:rand(3,8),delay:rand(0,.18)};
     });
-    const groups=Array.from({length:big?9:3},(_,i)=>({x:width*((i%2?.84:.16)+rand(-.09,.09)),y:height*rand(.14,.52),t:.15+i*.29,color:palette[(i*2+1)%palette.length],a:rand(0,4)}));
+    const groups=Array.from({length:reduced?2:big?9:3},(_,i)=>({x:width*((i%2?.84:.16)+rand(-.09,.09)),y:height*rand(.14,.52),t:.15+i*.29,color:palette[(i*2+1)%palette.length],a:rand(0,4)}));
     const paint=s=>{
       for(const p of flecks) {
         const a=s-p.delay;
@@ -340,7 +363,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
         ctx.restore();
       }
     };
-    animate(big?3900:2050,paint);
+    animate(big&&!reduced?3900:2050,paint);
   }
 
   // Full-sky New Year grand finale for #sky:
@@ -350,7 +373,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   const skyColors=['#ffd84d','#ff442e','#ff6ea8','#3be8dc','#ffe985','#ff942e','#cf94ff','#ff5e5e'];
   const confettiColors=['#ffd854','#ff4b36','#fff3b8','#ff85a8','#ffae2b','#ffe066'];
   const lanternChars=['福','吉','顺','喜','财','安','乐','羊'];
-  let blessingPool=[];
+  let blessingPool=[],nextWish=0,lastWish='';
   function setBlessings(list){
     blessingPool=[...new Set((list||[]).map(s=>String(s||'').trim()).filter(s=>s.length>0&&s.length<=24))];
     blessIdx=0;
@@ -373,6 +396,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     skyCenter=[top,top+available];
     skyBands=Array.from({length:count},(_,i)=>[top+step*i,top+step*(i+1)]);
     skyBlessings=skyBlessings.filter(b=>b.featured||b.slot<count);
+    if(!skyBlessings.length)nextWish=skyTime;
   }
   function initSkyAmbience(){
     const mob=isMobileSky();
@@ -397,6 +421,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     });
   }
   function spawnConfettiWave(n=36){
+    if(reduced)return;
     const cap=isMobileSky()?72:120;
     const count=isMobileSky()?Math.ceil(n*.65):n;
     for(let i=0;i<count;i++){
@@ -412,14 +437,33 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       });
     }
   }
-  function spawnBlessing(x,color,customText,featured=false){
+  // Wishes have a cadence of their own. A burst of rockets must neither
+  // exhaust all rows together nor leave the sky waiting on a random draw.
+  function spawnBlessing(x,tapY,customText){
+    if(!skyBands.length)return;
+    const featured=!!customText;
     if(featured)skyBlessings=[];
-    else if(skyBlessings.some(b=>b.featured)||skyBlessings.length>=skyBands.length)return;
-    const text=customText||(blessingPool.length?blessingPool[blessIdx++%blessingPool.length]:'');
-    if(!text||skyBlessings.some(b=>b.text===text))return;
+    else if(skyBlessings.some(b=>b.featured)){
+      if(tapY!=null)spawnSkyBurst(x,tapY,true);
+      return;
+    }
+    let text=customText;
+    for(let i=0;!text&&i<blessingPool.length;i++){
+      const candidate=blessingPool[blessIdx++%blessingPool.length];
+      if(candidate!==lastWish&&!skyBlessings.some(b=>b.text===candidate))text=candidate;
+    }
+    if(!text)return;
+    if(skyBlessings.length>=skyBands.length)skyBlessings.shift();
     let slot=0;
     while(skyBlessings.some(b=>b.slot===slot))slot++;
-    skyBlessings.push({x,text,color:color||'#ffd854',age:0,life:featured?4.2:3.2,featured,slot});
+    const band=featured?skyCenter:skyBands[slot];
+    const cy=tapY??(band[0]+band[1])/2;
+    const life=featured?4.2:3.6;
+    const color=featured?'#ffd854':skyColors[blessIdx%skyColors.length];
+    skyBlessings.push({x,text,color,age:0,life,featured,slot});
+    lastWish=text;
+    nextWish=skyTime+(featured?life:life/skyBands.length);
+    spawnSkyBurst(x,cy,true,featured?'brocade':null);
   }
   function drawLantern(c,l,t){
     const s=l.scale,w=23*s,h=30*s;
@@ -457,19 +501,16 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     if(skySparks.length>=cap)skySparks.shift();
     skySparks.push(sp);
   }
-  function spawnSkyBurst(cx,cy,big,forcedType,withBlessing=false,suppressPool=false){
+  function spawnSkyBurst(cx,cy,big,forcedType){
     const types=['peony','willow','brocade','ring','crossette','heart'];
     const type=forcedType||types[Math.floor(Math.random()*types.length)];
     const color=skyColors[Math.floor(Math.random()*skyColors.length)];
     const color2=skyColors[Math.floor(Math.random()*skyColors.length)];
-    const maxR=Math.min(skyWidth,skyHeight)*(big?rand(.25,.37):rand(.17,.25));
+    const maxR=Math.min(skyWidth,skyHeight)*(reduced?.24:big?rand(.25,.37):rand(.17,.25));
     // Warm atmospheric flash lighting the sky
-    if(skyBursts.length>=24)skyBursts.shift();
-    skyBursts.push({x:cx,y:cy,age:0,life:.42,maxR,color:type==='willow'||type==='brocade'?'#ffe58a':color});
-
-    const chance=big?.6:.28;
-    if(withBlessing||(!suppressPool&&Math.random()<chance)){
-      spawnBlessing(cx,type==='heart'?'#ff9ec4':color);
+    if(!reduced){
+      if(skyBursts.length>=24)skyBursts.shift();
+      skyBursts.push({x:cx,y:cy,age:0,life:.42,maxR});
     }
 
     if(type==='willow'){
@@ -555,9 +596,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     if(!skyCanvas)return;
     if(instant){
       // 3-point immediate grand burst + stage fountains + confetti burst
-      spawnSkyBurst(skyWidth*rand(.14,.25),skyHeight*rand(.18,.34),true,'brocade',true);
-      spawnSkyBurst(skyWidth*rand(.75,.86),skyHeight*rand(.18,.34),true,'peony',true);
-      spawnSkyBurst(skyWidth*rand(.44,.56),skyHeight*rand(.1,.19),true,'willow',true);
+      spawnSkyBurst(skyWidth*rand(.14,.25),skyHeight*rand(.18,.34),true,'brocade');
+      spawnSkyBurst(skyWidth*rand(.75,.86),skyHeight*rand(.18,.34),true,'peony');
+      spawnSkyBurst(skyWidth*rand(.44,.56),skyHeight*rand(.1,.19),true,'willow');
       spawnConfettiWave(42);
       spawnLantern();spawnLantern();
       fountainLeft=Math.max(fountainLeft,2.6);
@@ -575,14 +616,11 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
   }
   function burstAt(x,y){
     if(!skyActive)return;
-    if(reduceMotion.matches){
-      skyBlessings=[];
-      drawStillSky(x,y);
-      return;
+    if(!reduced){
+      if(skyBursts.length>=24)skyBursts.shift();
+      skyBursts.push({x,y,age:0,life:.38,maxR:Math.min(skyWidth,skyHeight)*.24,ring:true});
     }
-    if(skyBursts.length>=24)skyBursts.shift();
-    skyBursts.push({x,y,age:0,life:.38,maxR:Math.min(skyWidth,skyHeight)*.24,color:'#ffe87a',ring:true});
-    spawnSkyBurst(x,y,true,null,true);
+    spawnBlessing(x,y);
     spawnConfettiWave(14);
   }
   function wrapBlessing(pen,text,maxWidth){
@@ -648,8 +686,9 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     const {stamp,w,h,widest,total}=bl.layout;
     const pad=Math.min(skyWidth/2,widest/2+Math.max(20,skyWidth*.065));
     const x=bl.featured?skyWidth/2:clamp(bl.x,pad,skyWidth-pad);
-    const y=(band[0]+band[1])/2-(p-.5)*Math.max(0,Math.min(34,available-total-8));
-    const pop=bl.age<.26?.9+.1*unit(bl.age/.26):1;
+    const lift=reduced?0:Math.max(0,Math.min(48,available-total-8));
+    const y=(band[0]+band[1])/2-(p-.5)*lift;
+    const pop=reduced?1:.85+.15*unit(bl.age/.32);
     skyCtx.save();
     skyCtx.globalAlpha=Math.min(unit(bl.age/.2),unit((1-p)*4));
     skyCtx.translate(x,y);skyCtx.scale(pop,pop);
@@ -657,33 +696,22 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     skyCtx.restore();
   }
 
-  // Reduced motion keeps an interactive night scene without a continuous loop.
-  function drawStillSky(x=skyWidth*.72,y=skyHeight*.28){
-    skyCtx.clearRect(0,0,skyWidth,skyHeight);
-    for(const d of skyDust){skyCtx.fillStyle='#ffde91';star(skyCtx,d.x,d.y,d.r*.64)}
-    const radius=Math.min(skyWidth,skyHeight)*.17;
-    for(const [cx,cy,color] of [[skyWidth*.19,skyHeight*.31,'#ff879b'],[x,y,'#ffe68b']]){
-      skyCtx.strokeStyle=skyCtx.fillStyle=color;
-      skyCtx.lineWidth=2;
-      for(let i=0;i<32;i++){
-        const angle=tau*i/32,r=radius*(i%2?.65:1);
-        const dx=r*Math.cos(angle),dy=r*Math.sin(angle);
-        skyCtx.beginPath();skyCtx.moveTo(cx+dx*.5,cy+dy*.5);skyCtx.lineTo(cx+dx*.92,cy+dy*.92);skyCtx.stroke();
-        star(skyCtx,cx+dx,cy+dy,3);
-      }
-    }
-    if(!skyBlessings.length)spawnBlessing(skyWidth/2,'#ffd854',undefined,true);
-    for(const bl of skyBlessings){bl.age=1;drawBlessingText(bl,.5)}
-  }
   function tickSky(now){
     if(!skyActive||!skyCtx||document.hidden)return;
-    const dt=Math.min(.05,Math.max(.001,(now-skyLast)/1000));
+    // Avoid repainting hundreds of particles at 120/144 Hz in mobile WebViews.
+    if(now-skyLast<(reduced?30:14)){
+      skyFrameId=requestAnimationFrame(tickSky);
+      return;
+    }
+    if(!skyWidth||!skyHeight)ensureSkySize();
+    const dt=clamp((now-skyLast)/1000,.001,.15);
     skyLast=now;skyTime+=dt;
     skyCtx.clearRect(0,0,skyWidth,skyHeight);
     if(now>=skyNext){
-      launchSalvo(4,false);
+      if(reduced)spawnSkyBurst(skyWidth*rand(.16,.84),skyHeight*rand(.18,.6),false,'peony');
+      else launchSalvo(isMobileSky()?3:4,false);
       if(skyLanterns.length<9)spawnLantern();
-      skyNext=now+rand(780,1220);
+      skyNext=now+(reduced?1640:rand(780,1220));
     }
     // Stage golden spark fountains at bottom-left and bottom-right during grand salvos
     if(fountainLeft>0){
@@ -706,7 +734,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     // 1. Far layer: twinkling stardust & rising wish-character sky lanterns
     skyCtx.save();skyCtx.fillStyle='#ffeeb0';
     for(const d of skyDust){
-      d.y+=d.vy*dt;
+      if(!reduced)d.y+=d.vy*dt;
       if(d.y<-10){d.y=skyHeight+10;d.x=rand(.03,.97)*skyWidth}
       skyCtx.globalAlpha=.22+.58*(.5+.5*Math.sin(skyTime*d.speed+d.phase));
       star(skyCtx,d.x,d.y,d.r);
@@ -714,8 +742,10 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     skyCtx.restore();
     for(let i=skyLanterns.length-1;i>=0;i--){
       const l=skyLanterns[i];
-      l.y+=l.vy*dt;
-      l.x+=Math.sin(skyTime*l.freq+l.phase)*l.sway*dt;
+      if(!reduced){
+        l.y+=l.vy*dt;
+        l.x+=Math.sin(skyTime*l.freq+l.phase)*l.sway*dt;
+      }
       drawLantern(skyCtx,l,skyTime);
       if(l.y<-80){skyLanterns.splice(i,1);spawnLantern()}
     }
@@ -780,7 +810,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       if(sp.trail.length>4)sp.trail.shift();
       const p=sp.age/sp.life;
       let alpha=unit(1.14-p*1.14);
-      if(sp.twinkle)alpha*=.55+.45*Math.sin(sp.age*30);
+      if(sp.twinkle&&!reduced)alpha*=.55+.45*Math.sin(sp.age*30);
       skyCtx.globalAlpha=alpha;
       if(sp.trail.length>1){
         skyCtx.strokeStyle=sp.color;skyCtx.lineWidth=Math.max(1.2,sp.size*(1-p*.52));skyCtx.lineCap='round';
@@ -824,6 +854,7 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
       if(bl.age>=bl.life){skyBlessings.splice(i,1);continue}
       drawBlessingText(bl,bl.age/bl.life);
     }
+    if(skyTime>=nextWish)spawnBlessing(skyWidth*rand(.26,.74));
     skyFrameId=requestAnimationFrame(tickSky);
   }
   function startSky(){
@@ -832,46 +863,53 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     ensureSkySize();
     skyActive=true;skyRockets=[];skyBursts=[];skySparks=[];skyBlessings=[];skyTime=0;fountainLeft=0;
     initSkyAmbience();
-    if(reduceMotion.matches){drawStillSky();return}
     skyLast=performance.now();skyNext=skyLast+900;
-    launchSalvo(11,true);
+    nextWish=0;
+    if(!reduced)launchSalvo(isMobileSky()?7:11,true);
     skyFrameId=requestAnimationFrame(tickSky);
   }
   function burstSky(){
     if(!skyActive)return;
-    if(reduceMotion.matches){burstAt(skyWidth*rand(.55,.78),skyHeight*.28);return}
-    launchSalvo(12,true);
+    burstAt(skyWidth*rand(.4,.6),skyHeight*.32);
+    if(!reduced)launchSalvo(8,false);
   }
   function burstBlessing(text){
     if(!skyActive)return;
     const clean=String(text||'').trim().slice(0,24);
     ensureSkySize();
     if(!clean){burstSky();return}
-    // Featured custom blessing bursts at upper-center with twin companion salvos & fountains
-    const cx=skyWidth*.5,cy=skyHeight*rand(.15,.23);
-    spawnBlessing(cx,'#ffd854',clean,true);
-    if(reduceMotion.matches){drawStillSky();return}
-    spawnSkyBurst(cx,cy,true,'brocade',false,true);
-    spawnSkyBurst(skyWidth*rand(.14,.26),skyHeight*rand(.22,.36),true,'peony',false);
-    spawnSkyBurst(skyWidth*rand(.74,.86),skyHeight*rand(.22,.36),true,'willow',false);
+    // Do not replace a featured wish while the sender is reading it.
+    spawnBlessing(skyWidth*.5,null,clean);
+    if(reduced)return;
+    spawnSkyBurst(skyWidth*rand(.14,.26),skyHeight*rand(.22,.36),true,'peony');
+    spawnSkyBurst(skyWidth*rand(.74,.86),skyHeight*rand(.22,.36),true,'willow');
     spawnConfettiWave(44);
     spawnLantern();spawnLantern();
     fountainLeft=Math.max(fountainLeft,2.8);
     launchSalvo(10,false);
   }
-  reduceMotion.addEventListener?.('change',()=>{if(skyActive)startSky()});
+  function setReducedMotion(value){
+    if(reduced===value)return;
+    reduced=value;
+    if(!skyActive)return;
+    if(reduced){
+      skyRockets=[];skyBursts=[];skySparks=[];skyConfetti=[];fountainLeft=0;
+      skyNext=performance.now();
+    }else launchSalvo(7,true);
+  }
+  function resumeSky(){
+    if(!skyActive||document.hidden)return;
+    ensureSkySize();
+    skyLast=performance.now();
+    skyNext=skyLast+800;
+    cancelAnimationFrame(skyFrameId);
+    skyFrameId=requestAnimationFrame(tickSky);
+  }
   document.addEventListener('visibilitychange',()=>{
-    if(!skyActive||reduceMotion.matches)return;
-    if(document.hidden){
-      cancelAnimationFrame(skyFrameId);
-    }else{
-      ensureSkySize();
-      skyLast=performance.now();
-      skyNext=skyLast+800;
-      cancelAnimationFrame(skyFrameId);
-      skyFrameId=requestAnimationFrame(tickSky);
-    }
+    if(document.hidden)cancelAnimationFrame(skyFrameId);
+    else resumeSky();
   });
+  window.addEventListener('pageshow',resumeSky);
   function stopSky(){
     skyActive=false;fountainLeft=0;
     cancelAnimationFrame(skyFrameId);
@@ -882,10 +920,15 @@ function toyEngine(machine, tank, canvas, skyCanvas) {
     }
   }
 
+  function resetMachine(){
+    machine.classList.remove('spinning');
+    machine.style.removeProperty('transform');
+    crank.style.removeProperty('transform');
+  }
   function stop(){
     serial++;cancelAnimationFrame(frameId);
-    machine.classList.remove('spinning');
+    resetMachine();
     ctx.clearRect(0,0,width,height);
   }
-  return {spin,celebrate,stop,startSky,burstSky,burstAt,burstBlessing,setBlessings,stopSky};
+  return {spin,celebrate,stop,startSky,burstSky,burstAt,burstBlessing,setBlessings,stopSky,setReducedMotion};
 }
