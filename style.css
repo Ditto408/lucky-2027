@@ -398,7 +398,7 @@ h1{line-height:1;font-size:0}
 #party .bank{background-image:linear-gradient(transparent 40%,#0b113749 78%,#0b113785),url(assets/night-wide.webp);height:51%}
 #sky{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .party-head,#night-sky,.party-card{position:relative;z-index:1}
-#night-sky{width:100%;height:100%;min-height:0;overflow:hidden;cursor:crosshair;border-radius:12px}
+#night-sky{width:100%;height:100%;min-height:0;cursor:crosshair;appearance:none;-webkit-appearance:none}
 #party button:focus-visible{outline-color:#ffe87a}
 .party-head{display:flex;justify-content:space-between;align-items:center;padding:0 1vw}
 .party-head h2{
@@ -415,17 +415,13 @@ h1{line-height:1;font-size:0}
 .sky-wish{
   --wish-size:clamp(31px,min(3.8vw,7 * var(--u)),82px);
   position:absolute;width:57%;top:54%;left:50%;transform:translate(-50%,-50%);
-  display:grid;justify-items:center;pointer-events:none;isolation:isolate;
+  display:grid;justify-items:center;pointer-events:none;
   font-size:var(--wish-size);color:#fff;text-align:center;
-}
-.sky-wish:before{
-  content:"";position:absolute;inset:-1.5em -12%;z-index:-1;
-  background:radial-gradient(ellipse closest-side,#14195699 7%,#151b5860 56%,transparent 99%);
 }
 #sky-text{
   max-width:100%;min-width:0;overflow-wrap:anywhere;line-break:strict;text-wrap:balance;
   font:850 1em/1.37 ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
-  letter-spacing:.035em;text-shadow:0 3px 10px #1a1258aa,0 0 .58em #d8e7ff80;
+  letter-spacing:.035em;text-shadow:0 2px 5px #121642,0 0 .28em #121642d9,0 0 .65em #c0ceff99;
 }
 #sky-text.long{font-size:.84em}
 #sky-sender{
