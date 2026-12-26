@@ -667,7 +667,10 @@ function fireworkSky(canvas,field,sound){
       const song=sound?.nightBeat();
       // No waiting for a download. Late playback joins at the visible beat.
       const predicted=beat+dt/seconds;
-      beat=Number.isFinite(song)&&song>previous&&Math.abs(song-predicted)<.55?song:predicted;
+      // Ease onto a late media clock without reversing a shell or skipping
+      // a beat. A stalled player cannot freeze the silent timeline.
+      beat=Number.isFinite(song)&&Math.abs(song-predicted)<.55?
+        clamp(song,previous+dt*.9,predicted+dt):predicted;
       const hit=n=>previous<n&&beat>=n;
       if(hit(16))return false;
       const r=Math.min(radius()*1.07,area.height*.365);

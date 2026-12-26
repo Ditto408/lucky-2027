@@ -6,7 +6,7 @@ function gameSound(controls){
   const beatSeconds=60/108,lead=.045;
   let enabled=false,away=false,writing=false,scene='clouds';
   let ctx,bed,track,room,restoreTimer,request=0;
-  let showClock=null,mediaPlaying=false;
+  let showClock=null,mediaPlaying=false,mediaBeatOffset=0;
   const audible=()=>enabled&&!away&&!document.hidden;
 
   // The show can run silently while a WebView unlocks or the track decodes.
@@ -22,7 +22,7 @@ function gameSound(controls){
       return (ctx.currentTime-track.start-lead)/beatSeconds;
     }
     if(!mediaPlaying||room.dataset.track!=='stars'||room.paused||room.seeking||room.readyState<2)return null;
-    return (room.currentTime-lead)/beatSeconds;
+    return (room.currentTime-lead)/beatSeconds+mediaBeatOffset;
   }
   function stopTrack(){
     track.source.stop();
@@ -54,11 +54,23 @@ function gameSound(controls){
     player.volume=Math.min(1,level);
     if(loop){
       mediaPlaying=false;
+      mediaBeatOffset=0;
+      let triedSeek=false;
       player.onwaiting=()=>{mediaPlaying=false};
       player.onplaying=()=>{
         if(!audible()||track||player.dataset.track!==scene)return;
         const offset=showOffset();
-        if(offset!==null&&Math.abs(player.currentTime-offset)>.1)player.currentTime=offset;
+        if(offset!==null&&Math.abs(player.currentTime-offset)>.1){
+          // A WebView or server without range support can clamp a seek to
+          // zero and fire "playing" again. Never seek in a loop. Align the
+          // closest audible beat if this player must start at the beginning.
+          const ranges=player.seekable;
+          if(!triedSeek&&ranges.length&&ranges.start(0)<=offset&&offset<=ranges.end(0)){
+            triedSeek=true;
+            try{player.currentTime=offset}catch{}
+          }
+          mediaBeatOffset=Math.round((offset-player.currentTime)/beatSeconds);
+        }else mediaBeatOffset=0;
         mediaPlaying=true;
       };
     }else{
