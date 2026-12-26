@@ -25,32 +25,22 @@
     '财运滚滚来，开心每一天','睡个好觉，醒来就有好消息','吉羊送福，平安喜乐','所愿皆成，前程似锦',
     '好运常伴，健康无忧','2027 稳稳幸福，天天开心'
   ];
-  const key='lucky-sheep-2027.collection.v1', legacyKey='lucky-cat-2027.collection.v1';
+  // Draws belong to this visit only. Retire both old saves without touching wishes.
+  const found=new Set();
+  let bag=[], unlockedParty=false;
+  try{
+    localStorage.removeItem('lucky-sheep-2027.collection.v1');
+    localStorage.removeItem('lucky-cat-2027.collection.v1');
+  }catch{}
   const myBlessKey='lucky-sheep-2027.my-blessings.v1', ghCacheKey='lucky-sheep-2027.gh-blessings.v1';
   const pendingBlessKey='lucky-sheep-2027.pending-blessings.v1';
   const urlParams=new URLSearchParams(location.search);
-  const forceReset=urlParams.has('reset')||urlParams.has('fresh');
-  if(forceReset){
-    try{localStorage.removeItem(key);localStorage.removeItem(legacyKey)}catch{}
+  if(urlParams.has('reset')||urlParams.has('fresh')){
     try{
       urlParams.delete('reset');urlParams.delete('fresh');
       const qs=urlParams.toString();
       history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+location.hash);
     }catch{}
-  }
-  let saved={};
-  try {saved=JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacyKey)||'{}')||{}}catch{}
-  const valid=n=>Number.isInteger(n)&&n>=0&&n<6;
-  const found=new Set(Array.isArray(saved.found)?saved.found.filter(valid):[]);
-  let bag=Array.isArray(saved.bag)?[...new Set(saved.bag.filter(valid))]:[];
-  let unlockedParty=Boolean(saved.unlockedParty||found.size>=6);
-  // 整套图鉴留到主动重开。旧存档缺少抽取顺序时，只从未收集的小羊里补齐。
-  if(found.size<6 && (bag.length+found.size!==6 || bag.some(id=>found.has(id)))){
-    bag=[];
-  }
-  function saveCollection(){
-    try{localStorage.setItem(key,JSON.stringify({found:[...found],bag,unlockedParty}))}
-    catch{flash('当前浏览器无法保存进度，关闭页面后可能丢失')}
   }
   let myBlessings=[], pendingBlessings=[];
   try{const arr=JSON.parse(localStorage.getItem(myBlessKey)||'[]');if(Array.isArray(arr))myBlessings=arr.filter(s=>typeof s==='string'&&s.trim())}catch{}
@@ -730,6 +720,13 @@
     if(retryAfter)setTimeout(flushPendingBlessings,retryAfter);
   }
 
+  function finishSpin(){
+    rolling=false;
+    stage.classList.remove('spinning');
+    button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=false;
+    button.removeAttribute('aria-busy');
+    machine.removeAttribute('aria-busy');
+  }
   function spin(e){
     if(rolling||!sheet.hidden||!party.hidden)return;
     const origin=e?.currentTarget||button;
@@ -746,13 +743,8 @@
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
       if(found.size===6)unlockedParty=true;
-      saveCollection();
       update();
-      rolling=false;
-      stage.classList.remove('spinning');
-      button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=false;
-      button.removeAttribute('aria-busy');
-      machine.removeAttribute('aria-busy');
+      finishSpin();
       prize(id,true,complete,origin);
     });
   }
@@ -762,6 +754,10 @@
   skyLink.onclick=openParty;
   copyBtn.onclick=copyBlessing;
   saveBtn.onclick=saveCardImage;
+  function resetRound(){
+    found.clear();bag=[];last=undefined;currentId=null;
+    update();
+  }
   resetBtn.onclick=()=>{
     if(!resetArmed){
       resetArmed=true;
@@ -771,11 +767,9 @@
       resetTimer=setTimeout(disarmReset,3000);
       return;
     }
-    found.clear();bag=[];last=undefined;
-    update();
+    resetRound();
     $('back').focus({preventScroll:true});
     flash(unlockedParty?'新一轮开始，烟花依然可看':'本轮已重置，重新出发吧！');
-    saveCollection();
   };
   $('back').onclick=()=>{
     if(found.size===6)openParty();
@@ -858,6 +852,17 @@
     else if(!e.shiftKey && document.activeElement===z){e.preventDefault();a.focus()}
   });
   window.addEventListener('online',()=>{flushPendingBlessings();if(!party.hidden)loadGitHubBlessings(true)});
+  // A back/forward cache restore skips startup. Switching apps or closing
+  // an in-game dialog should keep the current round intact.
+  window.addEventListener('pageshow',event=>{
+    if(!event.persisted)return;
+    focusBefore=null;
+    if(!party.hidden)closeParty();
+    close();
+    finishSpin();
+    unlockedParty=false;
+    resetRound();
+  });
   update();
   flushPendingBlessings();
 })();
