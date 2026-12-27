@@ -164,7 +164,8 @@ async function snapshot(req) {
   if (!Array.isArray(data?.items) || !data.items.every(s => typeof s === "string")) return null;
   const age = Date.now() - data.at;
   if (!(age >= 0 && age < STALE_LIMIT_SEC * 1000)) return null;
-  const fresh = age < FRESH_SEC * 1000 && (!changed || data.at > changed);
+  const fresh = age < (data.provisional ? 2000 : FRESH_SEC * 1000)
+    && (!changed || data.at > (changed.at ?? changed));
   return { ...data, fresh };
 }
 
@@ -184,13 +185,20 @@ async function refresh(req, env, previous, version, deadline) {
     if (result.status !== 503) await store(cacheKey(req, "read-failed"), 1, 5);
     return result;
   }
-  const data = result.unchanged
+  let data = result.unchanged
     ? { at, items: previous.items, etag }
     : { at, items: result.items, etag: result.etag };
+  // The GitHub list can lag a successful creation. Bridge that short gap
+  // only for a confirmed write, then read through again without an old ETag.
+  const changed = await readCache(cacheKey(req, "changed"));
+  if (changed?.text && Date.now() - changed.at < 8000 &&
+      !data.items.some(s => wishKey(s) === wishKey(changed.text))) {
+    data = { at, items: [changed.text, ...data.items].slice(0, 100), etag: null, provisional: true };
+  }
   // A GET started before a successful POST must not repopulate a fresh feed.
   // The edge's changed timestamp also covers overlapping isolates.
-  if (version === revision) await store(cacheKey(req, "feed"), data, STALE_LIMIT_SEC);
-  return { items: data.items, cache: result.unchanged ? "REVALIDATED" : "MISS" };
+  if (version === revision) await store(cacheKey(req, "feed"), data, data.provisional ? 3 : STALE_LIMIT_SEC);
+  return { items: data.items, cache: data.provisional ? "RECENT" : result.unchanged ? "REVALIDATED" : "MISS" };
 }
 
 async function getFeed(req, env, ctx, deadline) {
@@ -243,14 +251,15 @@ async function publish(req, env, key, text, deadline) {
       await rememberCooldown(req, current);
       return current;
     }
-    if (current.items.some(s => wishKey(s) === key)) {
-      await confirmWrite(req, marker);
+    const found = current.items.find(s => wishKey(s) === key);
+    if (found) {
+      await confirmWrite(req, marker, found);
       return duplicate;
     }
   }
   await store(marker, { started: Date.now() }, DUP_WINDOW_SEC);
   const result = await github(env, deadline - Date.now() - 200, { text });
-  if (result.ok) await confirmWrite(req, marker);
+  if (result.ok) await confirmWrite(req, marker, text);
   else {
     await rememberCooldown(req, result);
     // Wait for the previous attempt to settle before the client's next check.
@@ -259,11 +268,11 @@ async function publish(req, env, key, text, deadline) {
   return result;
 }
 
-async function confirmWrite(req, marker) {
+async function confirmWrite(req, marker, text) {
   revision++;
   await Promise.all([
     store(marker, "done", DUP_WINDOW_SEC),
-    store(cacheKey(req, "changed"), Date.now(), FRESH_SEC + 1),
+    store(cacheKey(req, "changed"), { at: Date.now(), text }, FRESH_SEC + 1),
   ]);
 }
 

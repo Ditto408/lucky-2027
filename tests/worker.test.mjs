@@ -101,6 +101,30 @@ test("304 revalidates a good snapshot, including an empty feed", async () => {
   assert.equal((await request()).cache, "HIT");
 });
 
+test("a 201 preceding a lagging list stays visible and is rechecked quickly", async () => {
+  upstream = () => rows("原来");
+  await request();
+  now++;
+  upstream = created;
+  assert.equal((await request("新愿")).data.ok, true);
+  now++;
+  upstream = () => new Response(null, { status: 304 });
+  const recent = await request();
+  assert.equal(recent.cache, "RECENT");
+  assert.deepEqual(recent.data.items, ["新愿","原来"]);
+  now += 2500;
+  upstream = () => rows("后来","新愿","原来");
+  assert.deepEqual((await request()).data.items, ["后来","新愿","原来"]);
+  assert.deepEqual(calls, ["GET","POST","GET","GET"]);
+});
+
+test("a failed creation is never displayed as a confirmed wish", async () => {
+  upstream = () => new Response("",{status:502});
+  assert.equal((await request("待定")).status, 502);
+  upstream = () => rows("原来");
+  assert.deepEqual((await request()).data.items, ["原来"]);
+});
+
 test("malformed list cannot overwrite good data; outage fallback expires", async () => {
   upstream = () => rows("顺心");
   await request();
