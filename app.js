@@ -104,11 +104,21 @@
     }
     return unique;
   }
-  async function fetchWithTimeout(url,init={},ms=8000){
+  async function fetchJsonWithTimeout(url,init={}){
     const ac=typeof AbortController!=='undefined'?new AbortController():null;
-    const id=ac?setTimeout(()=>ac.abort(),ms):0;
-    try{return await fetch(url,ac?{...init,signal:ac.signal}:init)}
-    finally{if(id)clearTimeout(id)}
+    // Headers can arrive before the body stalls. Keep a deadline even in
+    // WebViews where aborting a fetch is unsupported or unreliable.
+    let timer;
+    const timeout=new Promise((_,reject)=>{
+      timer=setTimeout(()=>{reject(new Error('timeout'));ac?.abort()},8000);
+    });
+    try{
+      const request=fetch(url,ac?{...init,signal:ac.signal}:init).then(async res=>{
+        const data=res.ok||res.status===422?await res.json().catch(()=>null):null;
+        return {res,data};
+      });
+      return await Promise.race([request,timeout]);
+    }finally{clearTimeout(timer)}
   }
   function syncBlessingPool(){
     // Collapse the earlier two-part fortune in local and public feeds.
@@ -121,12 +131,10 @@
     sky.setBlessings(shared,[...mine]);
   }
   async function fetchGitHubPublicBlessings(){
-    const res=await fetchWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
+    const {res,data}=await fetchJsonWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
       headers:{Accept:'application/vnd.github+json'}
-    },8000);
-    if(!res.ok)return null;
-    const data=await res.json();
-    if(!Array.isArray(data))return null;
+    });
+    if(!res.ok||!Array.isArray(data))return null;
     return data.map(policy.issueText).filter(Boolean);
   }
   const feedTTL=60000;
@@ -154,11 +162,8 @@
       let items=null;
       if(BLESSING_API){
         try{
-          const res=await fetchWithTimeout(BLESSING_API);
-          if(res.ok){
-            const data=await res.json();
-            if(Array.isArray(data?.items))items=data.items;
-          }
+          const {res,data}=await fetchJsonWithTimeout(BLESSING_API);
+          if(res.ok&&Array.isArray(data?.items))items=data.items;
         }catch{}
       }
       if(items===null){
@@ -181,13 +186,14 @@
     feedTimer=setTimeout(refreshWhileVisible,feedTTL);
   }
   async function postBlessingOnce(text){
-    return fetchWithTimeout(BLESSING_API,{
+    return fetchJsonWithTimeout(BLESSING_API,{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({text})
-    },8000);
+    });
   }
-  let retryTimer,retryCount=0;
+  const postGap=6250; // Allow for the Worker's six-second limit per IP.
+  let retryTimer,retryCount=0,nextPostAt=0;
   function reportDelivery(text,message){
     if(lastSubmit.text!==text)return;
     lastSubmit.result=message;
@@ -195,17 +201,22 @@
       $('sent').textContent=message;
     }
   }
-  function retryLater(text,delay){
-    if(++retryCount>4){
-      reportDelivery(text,'已在本机绽放，下次进入时重试');
-      return;
-    }
-    const wait=delay||Math.min(60000,3000*2**(retryCount-1));
-    reportDelivery(text,'已在本机绽放，稍后自动重试发布');
+  function scheduleFlush(wait){
     retryTimer=setTimeout(()=>{
       retryTimer=null;
       flushPendingBlessings();
     },wait);
+  }
+  function retryLater(text,res){
+    if(++retryCount>4){
+      reportDelivery(text,'已在本机绽放，下次进入时重试');
+      return;
+    }
+    const after=res?.headers.get('Retry-After')||'';
+    const delay=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now();
+    const backoff=3000*2**(retryCount-1);
+    reportDelivery(text,'已在本机绽放，稍后自动重试发布');
+    scheduleFlush(Math.max(backoff,res?.status===429?postGap:0,Math.min(delay||0,3600000)));
   }
   // A single queue owns both the first request and any retries. Do not
   // mark a local animation or a duplicate as a newly published wish.
@@ -218,16 +229,16 @@
         const text=pendingBlessings[0];
         let message=publishNotice(text);
         if(!message){
+          const remaining=nextPostAt-Date.now();
+          if(remaining>0){scheduleFlush(remaining);break}
           try{
-            const res=await postBlessingOnce(text);
-            if(res.status===429){
-              const seconds=Number(res.headers.get('Retry-After'))||6;
-              retryLater(text,Math.max(1,seconds)*1000);
+            const {res,data}=await postBlessingOnce(text);
+            if(res.status>=500||[408,409,429].includes(res.status)||(res.ok&&data?.ok!==true)){
+              retryLater(text,res);
               break;
             }
-            if(res.status>=500||res.status===408){retryLater(text);break}
-            const data=await res.json().catch(()=>null);
             if(res.ok&&data?.ok===true){
+              nextPostAt=Date.now()+postGap;
               if(data.deduplicated){
                 message='已有相同祝福，不重复发布';
               }else{
@@ -764,7 +775,7 @@
     }
     lastSubmit={text,ts:now,revision};
     if(navigator.onLine===false)report('已在本机绽放，联网后自动发布');
-    else if(duplicate||retryTimer||flushingPending)report('已在本机绽放，正在排队发布');
+    else if(duplicate||retryTimer||flushingPending||now<nextPostAt)report('已在本机绽放，正在排队发布');
     else report('祝福已升空，正在发布…');
     flushPendingBlessings();
   }
