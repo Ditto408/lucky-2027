@@ -94,13 +94,13 @@
     if(!policy)return [];
     const seen=new Set(),unique=[];
     for(const raw of items){
-      const text=policy.cleanText(raw,24);
-      if(publishNotice(text))continue;
+      const text=policy.cleanText(raw);
+      if(!policy.fits(text)||publishNotice(text))continue;
       const key=policy.wishKey(text);
       if(seen.has(key))continue;
       seen.add(key);
       unique.push(text);
-      if(unique.length===50)break;
+      if(unique.length===100)break;
     }
     return unique;
   }
@@ -131,7 +131,7 @@
     sky.setBlessings(shared,[...mine]);
   }
   async function fetchGitHubPublicBlessings(){
-    const {res,data}=await fetchJsonWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=50`,{
+    const {res,data}=await fetchJsonWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=100`,{
       headers:{Accept:'application/vnd.github+json'}
     });
     if(!res.ok||!Array.isArray(data))return null;
@@ -730,13 +730,20 @@
   }
 
   function cleanWish(){
-    return policy?policy.cleanText(blessInput.value):blessInput.value.trim().slice(0,20);
+    return policy?policy.cleanText(blessInput.value):blessInput.value.trim();
+  }
+  function wishLimit(text){
+    const count=policy?policy.splitGraphemes(text).length:Array.from(text).length;
+    const limit=policy?.MAX_WISH||40;
+    const problem=count>limit?'请再精简 '+(count-limit)+' 个字':
+      text.length>(policy?.MAX_UNITS||240)?'组合表情太多，请精简一点':'';
+    return {count,limit,problem};
   }
   function submitBlessing(e){
     e?.preventDefault();
     if(!blessInput)return;
     const text=cleanWish();
-    if(!text){blessInput.focus();return}
+    if(!text||wishLimit(text).problem){updateInput();blessInput.focus();return}
     // 无论是否通过线上审核，发祝福本人始终立刻在本地屏幕与本地池可见
     myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);
     try{localStorage.setItem(myBlessKey,JSON.stringify(myBlessings))}catch{}
@@ -842,12 +849,22 @@
 
   const hint=$('bless-hint'),publicHint=hint.textContent;
   function updateInput(){
-    const text=cleanWish(),notice=text&&publishNotice(text);
-    $('remaining').textContent=blessInput.value.length+'/'+blessInput.maxLength;
-    $('bless-send').disabled=!text;
+    const text=cleanWish(),{count,limit,problem}=wishLimit(text);
+    const notice=problem||(text&&publishNotice(text));
+    $('remaining').textContent=count+'/'+limit;
+    $('bless-send').disabled=!text||!!problem;
+    blessInput.setAttribute('aria-invalid',String(!!problem));
     blessForm.classList.toggle('local-only',!!notice);
-    $('bless-send').textContent=notice?'自己看':'发射';
+    $('bless-send').textContent=notice&&!problem?'自己看':'发射';
     if(hint.textContent!==(notice||publicHint))hint.textContent=notice||publicHint;
+    fitWishInput();
+  }
+  function fitWishInput(){
+    if(blessForm.hidden)return;
+    blessInput.style.height='auto';
+    const height=Math.max(44,blessInput.scrollHeight+1);
+    blessInput.style.height=Math.min(144,height)+'px';
+    blessForm.classList.toggle('multiline',height>46);
   }
   // Mobile browsers can shrink the visual viewport without changing 100dvh.
   function fitKeyboard(){
@@ -881,6 +898,10 @@
     $('party-again').focus({preventScroll:true});
   };
   blessInput.addEventListener('input',updateInput);
+  window.addEventListener('resize',fitWishInput);
+  blessInput.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.shiftKey)submitBlessing(e);
+  });
   blessForm.addEventListener('submit',submitBlessing);
   $('party-close').onclick=leaveParty;
   $('night-sky').onclick=e=>{
@@ -915,7 +936,7 @@
     }
     if(!result.hidden&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))browse(e.key==='ArrowLeft'?-1:1);
     if(e.key!=='Tab')return;
-    const all=[...activePanel.querySelectorAll('button:not(:disabled),input:not(:disabled),a[href]')].filter(el=>el.offsetParent!==null);
+    const all=[...activePanel.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),a[href]')].filter(el=>el.offsetParent!==null);
     if(!all.length)return;
     const a=all[0],z=all[all.length-1];
     if(e.shiftKey && document.activeElement===a){e.preventDefault();z.focus()}

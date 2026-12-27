@@ -191,7 +191,7 @@ test("preflight, moderation and payload limits do not call GitHub", async () => 
   assert.equal((await request(null, { method: "OPTIONS" })).status, 204);
   assert.equal((await request("好运", { origin: "https://example.org" })).status, 403);
   assert.equal((await request("12345678")).status, 422);
-  assert.equal((await request("好".repeat(21))).status, 400);
+  assert.equal((await request("好".repeat(41))).status, 400);
   assert.equal((await request("好".repeat(400))).status, 413);
   assert.equal((await request("好运\ud800呀")).status, 400);
   assert.deepEqual(calls, []);
@@ -223,4 +223,23 @@ test("a quota reset is respected without replaying the creation", async () => {
   assert.ok(Number(reply.headers.get("Retry-After")) >= 180);
   assert.equal((await request()).status, 503);
   assert.deepEqual(calls, ["POST"]);
+});
+
+test("40 graphemes make it through creation and the feed; 41 do not get truncated", async () => {
+  const text = "愿新年山河无恙，愿一家人甜甜蜜蜜👨‍👩‍👧‍👦，年年有余，岁岁安康！🎆🐑好运常伴你我·001";
+  const policy = globalThis.blessingPolicy;
+  assert.equal(policy.splitGraphemes(text).length, 40);
+  let saved;
+  upstream = init => {
+    if (init.method === "POST") {
+      saved = JSON.parse(init.body);
+      return created();
+    }
+    return Response.json([saved, { title: "[祝福] " + text + "呀" }]);
+  };
+  assert.equal((await request(text)).status, 200);
+  assert.equal(saved.title, "[祝福] " + text);
+  assert.deepEqual((await request()).data.items, [text]);
+  assert.equal((await request(text + "呀")).data.error, "too_long");
+  assert.deepEqual(calls, ["POST", "GET"]);
 });

@@ -47,8 +47,12 @@ function harness(responses,queue=['新年好'],opts={}){
   };
   return {ctx,calls,storage,sent,waits,advance,flush:ctx.flushPendingBlessings,load:ctx.loadGitHubBlessings};
 }
-test('html uses v69 and scripts parse',()=>{
-  assert.match(read('index.html'),/src="\.\/app\.js\?v=69"/);
+test('html loads shared wish helpers before the app and scripts parse',()=>{
+  const html=read('index.html');
+  assert.match(html,/src="\.\/app\.js\?v=\d+"/);
+  for(const file of ['wish-pool.js','worker/moderation.js']){
+    assert.ok(html.includes(file)&&html.indexOf(file)<html.indexOf('app.js?'));
+  }
   new vm.Script(app);
 });
 for(const legacy of [false,true])for(const phase of ['headers','body']){

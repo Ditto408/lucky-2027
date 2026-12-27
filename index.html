@@ -18,13 +18,14 @@
   <link rel="preload" href="./assets/machine.webp" as="image">
   <link rel="preload" href="./assets/logotype.webp" as="image">
   <link rel="preload" href="./assets/cats.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=68">
+  <link rel="stylesheet" href="./style.css?v=70">
   <script defer src="./capsules.js?v=67"></script>
   <script defer src="./festival.js?v=68"></script>
-  <script defer src="./sky.js?v=68"></script>
+  <script defer src="./wish-pool.js?v=70"></script>
+  <script defer src="./sky.js?v=70"></script>
   <script defer src="./sound.js?v=59"></script>
-  <script defer src="./worker/moderation.js?v=68"></script>
-  <script defer src="./app.js?v=69"></script>
+  <script defer src="./worker/moderation.js?v=70"></script>
+  <script defer src="./app.js?v=70"></script>
 </head>
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -201,8 +202,8 @@
       <button id="party-again" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-8-7 18-3-7Z"/><path d="M11 14 21 3"/></svg>写祝福</button>
       <form id="bless-form" class="bless-form" hidden>
         <div class="bless-row">
-          <input id="bless-input" class="bless-input" type="text" maxlength="20" enterkeyhint="send" aria-label="写一句 2027 祝福" aria-describedby="bless-hint" placeholder="写一句新年祝福…" autocomplete="off">
-          <span id="remaining">0/20</span>
+          <textarea id="bless-input" class="bless-input" rows="1" maxlength="1024" enterkeyhint="send" aria-label="写一句 2027 祝福，最多 40 个字" aria-describedby="bless-hint remaining" placeholder="写一句新年祝福…" autocomplete="off"></textarea>
+          <span id="remaining">0/40</span>
           <button id="bless-send" class="bless-send" type="submit" disabled>发射</button>
         </div>
         <p id="bless-hint" aria-live="polite">你的祝福大家都能看到，请别写个人信息哦</p>

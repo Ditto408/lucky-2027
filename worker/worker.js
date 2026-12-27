@@ -1,7 +1,7 @@
 // Cloudflare Worker: 免登录祝福持久化接口（GitHub Issues 作为存储）
 // 环境变量 Secret: GH_TOKEN = 仅对 Ditto408/lucky-2027 具有 Issues: Read and write 的 fine-grained token
 import "./moderation.js";
-const { cleanText, wishKey, issueText, moderateBlessing } = globalThis.blessingPolicy;
+const { cleanText, fits, wishKey, issueText, moderateBlessing } = globalThis.blessingPolicy;
 const REPO = "Ditto408/lucky-2027";
 const SITE_ORIGIN = "https://ditto408.github.io";
 const FRESH_SEC = 30, STALE_LIMIT_SEC = 180;
@@ -35,7 +35,7 @@ function respond(req, status, data, extra = {}) {
 // Cache API is local to a Cloudflare data center. Entries are optional, and
 // reads always build a new Response for the caller's own origin.
 function cacheKey(req, path) {
-  return new Request(new URL("/__blessings_v3/" + path, req.url));
+  return new Request(new URL("/__blessings_v4/" + path, req.url));
 }
 
 async function readCache(key) {
@@ -104,7 +104,7 @@ async function github(env, ms, { text = "", etag = "" } = {}) {
   const timer = setTimeout(() => controller.abort(), ms);
   try {
     const url = "https://api.github.com/repos/" + REPO + "/issues";
-    const res = await fetch(text ? url : url + "?state=open&per_page=50", {
+    const res = await fetch(text ? url : url + "?state=open&per_page=100", {
       method: text ? "POST" : "GET",
       signal: controller.signal,
       headers: {
@@ -293,8 +293,8 @@ async function post(req, env, ctx, deadline) {
     body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes.subarray(0, size)));
   } catch { return failure(400, "bad_json"); }
   finally { clearTimeout(timer); }
-  const text = cleanText(body?.text, MAX_BODY_BYTES);
-  if (text.length > 20) return failure(400, "too_long");
+  const text = cleanText(body?.text);
+  if (!fits(text)) return failure(400, "too_long");
   if (!text) return failure(400, "empty");
   if (/[\uD800-\uDFFF]/u.test(text)) return failure(400, "invalid_text");
   const mod = moderateBlessing(text);

@@ -431,6 +431,8 @@ h1{line-height:1;font-size:0}
   letter-spacing:.045em;
 }
 .sky-text>span{display:inline-block;max-width:100%}
+.sky-wish.compact .sky-text{line-height:1.2;letter-spacing:.015em}
+.sky-wish.compact .sky-sender{display:none}
 .sky-sender{
   display:block;color:white;font-size:max(13px,.48em);letter-spacing:.07em;
   margin-bottom:.36em;font-weight:650;
@@ -531,10 +533,14 @@ h1{line-height:1;font-size:0}
 .bless-row:focus-within{border-color:white;box-shadow:0 0 0 3px #c1cbff42}
 .bless-input{
   flex:1;min-width:0;height:44px;border:0;outline:0;background:transparent;color:#fff;
+  resize:none;overflow-y:auto;padding:11px 0;box-sizing:border-box;overflow-wrap:anywhere;scrollbar-width:none;
   font:600 16px/1.35 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
   user-select:text;-webkit-user-select:text;
 }
+.bless-input::-webkit-scrollbar{display:none}
 .bless-input::placeholder{color:#c9ceed}
+.bless-form.multiline .bless-row{border-radius:22px}
+.bless-input[aria-invalid="true"]+#remaining{color:#ffda86}
 #remaining{font-size:13px;font-variant-numeric:tabular-nums;color:#cad3f6}
 .bless-send{
   flex:0 0 auto;min-height:44px;padding:0 18px;border-radius:999px;font-size:16px;

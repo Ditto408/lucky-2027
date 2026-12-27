@@ -25,9 +25,9 @@ function fireworkSky(canvas,field,sound){
   const lights=['#fff2ad','#eee0ff','#b6fffa','#d0ffd9','#ffd4e8','#ffe1ab'];
   let active=false,w=0,h=0,small=false,portrait=false,horizon=0,scale=1;
   let time=0,last=0,lastStamp=0,nextLaunch=0,sequence=0,nextWish=0,turn=0;
-  let area,lastText='';
+  let area;
   const wishes=[],rain=[];
-  let pool=[],personal=[],cursor=0,untilReplay=8;
+  const wishPool=globalThis.createWishPool();
   let premiere=null,lightLoad=false,showDigits,showMessage;
   let stage,sheep,origins=[],freeSince=0,nightWillows;
   const rockets=[],blooms=[],stars=[],meteors=[];
@@ -126,28 +126,48 @@ function fireworkSky(canvas,field,sound){
   }
 
   function setBlessings(list,mine=[]){
-    const valid=s=>s&&s.length<=24;
-    personal=mine.filter(valid);
-    const previous=pool[0];
-    pool=[...new Set(list.filter(valid))];
-    if(!pool.length)pool=['好运满满','天天有惊喜','新的一年，一路生花'].filter(s=>!mine.includes(s));
-    // A fresh public wish should not have to wait a full rotation to appear.
-    if(previous!==pool[0])cursor=0;
+    const valid=s=>typeof s==='string'&&s&&(globalThis.blessingPolicy?.fits(s)??true);
+    const publicList=list.filter(valid);
+    wishPool.set(publicList.length?publicList:['好运满满','天天有惊喜','新的一年，一路生花'],mine.filter(valid));
   }
   function nextText(automatic=false){
-    // A local encore is just a line of light. Never send it back to the server.
-    if(automatic&&personal.length){
-      if(untilReplay>0)untilReplay--;
-      else if(Math.random()<.05){
-        untilReplay=8;
-        return pick(personal.slice(0,3));
+    return wishPool.next(automatic,wishes.map(item=>item.text));
+  }
+  // Measure the shaped text once, so narrow letters and joined emoji don't
+  // cost the same space as a whole row of Chinese characters. The estimate
+  // also keeps the last line balanced on WebViews without text-wrap:balance.
+  function fitWish(item,available,room){
+    const {node,line,featured,length}=item;
+    let maxWidth=available;
+    let size=clamp(Math.min(w,h)*(featured ? .065 : .052),18,featured?48:37);
+    node.classList.remove('compact');
+    if(length>12){
+      if(!item.units){
+        node.style.maxWidth='none';
+        node.style.fontSize='20px';
+        item.units=line.offsetWidth/20;
       }
+      const units=item.units||length;
+      size*=length>24 ? .89 : .95;
+      // Allow a modest reduction to avoid an extra row for a few letters.
+      const lineLimit=available<400&&room>=120?16.5:22;
+      const rows=Math.max(1,Math.ceil(units/lineLimit),Math.ceil(units*size*.88/maxWidth));
+      const target=units/rows;
+      size=Math.min(size,maxWidth/(target+(rows>1 ? .8 : .1)));
+      maxWidth=Math.min(maxWidth,Math.ceil(size*(target+1.5)));
+    }else{
+      size=Math.min(size,maxWidth/length/1.08);
     }
-    for(let n=0;n<pool.length;n++){
-      const text=pool[cursor++%pool.length];
-      if(text!==lastText&&!wishes.some(item=>item.text===text))return text;
+    node.style.maxWidth=maxWidth+'px';
+    node.style.fontSize=Math.max(14,size)+'px';
+    // Recheck real wrapping after orientation changes or the keyboard closes.
+    // Keep the wish itself visible even if the sender label won't fit.
+    if(node.offsetHeight>room){
+      node.classList.add('compact');
+      node.style.maxWidth=available+'px';
+      const height=node.offsetHeight;
+      if(height>room)node.style.fontSize=Math.max(13,Math.floor(size*room/height))+'px';
     }
-    return pool.length===1?pool[0]:'';
   }
   // Two rows on phones, a triangle on desktop. The text and the rocket
   // share one anchor, including when a long message needs more space.
@@ -164,13 +184,7 @@ function fireworkSky(canvas,field,sound){
     const y0=split&&!top?height*.5:0,y1=split&&top?height*.5:height;
     const range=x1-x0,band=y1-y0;
     const maxWidth=Math.max(1,range-12);
-    let fs=clamp(Math.min(w,h)*(featured ? 0.065 : 0.052),18,featured?48:37);
-    if(item.length>12)fs*=.9;
-    fs=Math.min(fs,maxWidth/Math.min(12,item.length)/1.08);
-    const room=band-14;
-    node.style.maxWidth=maxWidth+'px';
-    node.style.fontSize=Math.max(14,fs)+'px';
-    if(node.offsetHeight>room)node.style.fontSize=Math.max(13,Math.floor(fs*room/node.offsetHeight))+'px';
+    fitWish(item,maxWidth,band-14);
     const textWidth=node.offsetWidth,textHeight=node.offsetHeight;
     const padX=textWidth*.5+5,padY=textHeight*.5+4;
     item.solo=item.fromSheep&&height>=210&&height*.35>2*padY;
@@ -212,7 +226,7 @@ function fireworkSky(canvas,field,sound){
     // Scatter simple Chinese characters individually. Keep mixed scripts,
     // emoji and punctuation in their native shaping and wrapping context.
     const glyphs=[];
-    const chars=Array.from(text);
+    const chars=globalThis.blessingPolicy?.splitGraphemes?.(text)||Array.from(text);
     const length=chars.length;
     if(/^[\u3400-\u9fff]+$/.test(text)&&length<=12){
       for(const ch of text){
@@ -220,9 +234,10 @@ function fireworkSky(canvas,field,sound){
         part.textContent=ch;line.append(part);glyphs.push(part);
       }
     }else{
-      // When the sentence needs two lines, prefer a natural pause.
+      // Keep pairs of short phrases together. Let longer wishes reflow
+      // naturally as a whole when the field changes shape.
       let cut=0;
-      if(length>12){
+      if(length>12&&length<=24){
         for(let i=1;i<length;i++){
           if(/[，。！、？]/.test(chars[i-1])&&Math.abs(length/2-i)<Math.abs(length/2-cut)
             &&Math.max(i,length-i)<=12)cut=i;
@@ -236,12 +251,13 @@ function fireworkSky(canvas,field,sound){
       }else line.textContent=text;
     }
     node.append(line);field.append(node);
-    const item={slot,node,glyphs,text,length,featured,id,aim,born:null,fromSheep,
+    const extra=fromSheep?0:clamp(length-16,0,24)*.105;
+    const item={slot,node,line,glyphs,text,length,featured,id,aim,born:null,fromSheep,
       pattern:featured||!!aim||!wishes.some(a=>a.pattern),
-      life:featured?4.65:length>12?3.95:3.55,jitter:featured?0:rand(-.095,.095)};
+      life:(featured?4.65:length>12?3.95:3.55)+extra,jitter:featured?0:rand(-.095,.095)};
     wishes.push(item);
     position(item);
-    lastText=text;
+    if(featured)wishPool.featured(text);
     return item;
   }
   function lightWish(item,age=0){
@@ -1139,7 +1155,7 @@ function fireworkSky(canvas,field,sound){
     if(!wishes.length)autoWish(true);
     return true;
   }
-  function burstBlessing(text){untilReplay=8;feature(text,'你的祝福',0)}
+  function burstBlessing(text){feature(text,'你的祝福',0)}
   function resume(){
     if(!active||document.hidden)return;
     resize();

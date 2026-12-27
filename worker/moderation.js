@@ -3,10 +3,33 @@
 globalThis.blessingPolicy = (() => {
   'use strict';
 
-  function cleanText(raw, limit = 20) {
+  const MAX_WISH = 40;
+  // Bound pathological combining sequences separately from the visible count.
+  const MAX_UNITS = 240;
+  let splitter;
+  try {
+    if (typeof Intl.Segmenter === 'function') splitter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+  } catch {}
+  function splitGraphemes(text) {
+    if (!/[^\x20-\x7E\u3000-\u9FFF]/.test(text)) return text.split('');
+    if (splitter) return Array.from(splitter.segment(text), part => part.segment);
+    // Older WebViews: preserve combining marks, flags, skin tones and joined emoji.
+    const parts = [];
+    for (const ch of text) {
+      const i = parts.length - 1;
+      if (i >= 0 && (/[\p{M}\p{Emoji_Modifier}\u200D]/u.test(ch) || parts[i].endsWith('\u200D') ||
+          (/^\p{Regional_Indicator}$/u.test(parts[i]) && /\p{Regional_Indicator}/u.test(ch)))) {
+        parts[i] += ch;
+      } else parts.push(ch);
+    }
+    return parts;
+  }
+  const fits = text => text.length <= MAX_UNITS && splitGraphemes(text).length <= MAX_WISH;
+
+  function cleanText(raw) {
     if (typeof raw !== 'string') return '';
     return raw.replace(/[\u0000-\u001F\u007F\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, ' ')
-      .trim().replace(/\s+/g, ' ').slice(0, limit).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+      .trim().replace(/\s+/g, ' ');
   }
 
   const normalize = text => text.normalize('NFKC').toLowerCase().replace(/[\uFE0E\uFE0F]/g, '');
@@ -20,7 +43,8 @@ globalThis.blessingPolicy = (() => {
     const title = item.title.trim();
     const labeled = Array.isArray(item.labels) && item.labels.some(label => label?.name === 'blessing');
     if (!/^\[祝福\]/.test(title) && !labeled) return '';
-    return cleanText(title.replace(/^\[祝福\]\s*/, ''), 24);
+    const text = cleanText(title.replace(/^\[祝福\]\s*/, ''));
+    return fits(text) ? text : '';
   }
 
   const digits = {
@@ -83,5 +107,5 @@ globalThis.blessingPolicy = (() => {
     return reason ? {ok:false, reason} : {ok:true};
   }
 
-  return Object.freeze({cleanText, wishKey, issueText, moderateBlessing});
+  return Object.freeze({MAX_WISH, MAX_UNITS, splitGraphemes, fits, cleanText, wishKey, issueText, moderateBlessing});
 })();
