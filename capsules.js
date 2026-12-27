@@ -1,8 +1,7 @@
 // Some embedded browsers suspend frame callbacks on return from another app.
 // Run the same scene clock from a timer only while visible frames are stalled.
-function sceneClock(){
+function sceneClock(stall=100){
   let frame,watch,lastFrame,draw;
-  const stall=100;
   function tick(timestamp){
     if(!draw)return;
     frame=window.requestAnimationFrame?.(tick);
@@ -15,7 +14,7 @@ function sceneClock(){
     watch=null;
     const now=performance.now(),idle=now-lastFrame;
     if(document.hidden||idle<stall){
-      watch=setTimeout(check,document.hidden?stall:Math.max(20,stall-idle));
+      watch=setTimeout(check,document.hidden?100:Math.max(6,stall-idle));
       return;
     }
     // Only pay for a full-rate timer while frame callbacks are missing.

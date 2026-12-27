@@ -3,7 +3,9 @@
 function fireworkSky(canvas,field,sound){
   'use strict';
   const c=canvas.getContext('2d');
-  const clock=sceneClock();
+  // Keep the music-synced sky moving if the WebView stops issuing frames.
+  // Allow a normal 30 Hz frame to arrive before waking the fallback.
+  const clock=sceneClock(38);
   const rand=(a,b)=>a+Math.random()*(b-a);
   const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
   const unit=v=>clamp(v,0,1);
@@ -341,7 +343,18 @@ function fireworkSky(canvas,field,sound){
 
   // Fireworks expand with drag and fall under gravity. Each trail is sampled
   // at a time offset, so its length does not depend on display refresh rate.
+  // Reuse spent trails, including their five scatter samples. Only live
+  // blooms own their arms, so simultaneous shells never share a particle.
+  const spareArms=[];
+  function retireBloom(i){
+    for(const arm of blooms[i].arms)spareArms.push(arm);
+    blooms.splice(i,1);
+  }
   function burst(x,y,r,id,age=0,withWish=false){
+    if(blooms.length>=(small?9:14)){
+      const stale=blooms.findIndex(b=>!b.withWish);
+      retireBloom(Math.max(0,stale));
+    }
     const {type,colors}=shows[id];
     const arms=[];
     const long=type==='willow'||type==='brocade'||type==='bouquet';
@@ -350,14 +363,16 @@ function fireworkSky(canvas,field,sound){
     const life=type==='willow'?2.48:type==='brocade'?2.12:1.85;
     function arm(a,len,color,thickness=1,delay=0){
       const fall=rand(.8,1.25),duration=life*rand(.76,1.08),phase=rand(0,tau);
-      // Branches don't shed a tail. For the other long trails keep the
-      // five fixed lateral offsets with the arm instead of resampling them.
-      const scatter=long&&!delay?[
-        Math.cos(phase),Math.cos(76+phase),Math.cos(152+phase),
-        Math.cos(228+phase),Math.cos(304+phase)
-      ]:null;
-      arms.push({dx:Math.cos(a)*len,dy:Math.sin(a)*len,color,stamp:glow(color),thickness,delay,
-        fall,life:duration,phase,scatter,glitter:.5+.28*Math.sin(phase)});
+      const p=spareArms.pop()||{scatter:null};
+      p.dx=Math.cos(a)*len;p.dy=Math.sin(a)*len;
+      p.sx=p.sy=null;
+      p.color=color;p.stamp=glow(color);p.thickness=thickness;p.delay=delay;
+      p.fall=fall;p.life=duration;p.phase=phase;p.glitter=.5+.28*Math.sin(phase);
+      if(long&&!delay){
+        const scatter=p.scatter||(p.scatter=[]);
+        for(let k=0;k<5;k++)scatter[k]=Math.cos(k*76+phase);
+      }
+      arms.push(p);
     }
     if(type==='heart'){
       for(let i=0;i<count;i++){
@@ -409,11 +424,6 @@ function fireworkSky(canvas,field,sound){
       }
     }
     if(!withWish&&!lightLoad)for(let i=0;i<count/3;i++)arm(rand(0,tau),rand(.12,.38),pick(colors),.66);
-    // Bound the cost of rapid taps by retiring complete old blooms.
-    if(blooms.length>=(small?9:14)){
-      const stale=blooms.findIndex(b=>!b.withWish);
-      blooms.splice(Math.max(0,stale),1);
-    }
     blooms.push({x,y,r,type,long,withWish,arms,born:time-age,life:life*1.1,glint:glow(colors[0])});
   }
   function paintBloom(b){
@@ -430,6 +440,7 @@ function fireworkSky(canvas,field,sound){
     const drift=age*age*gravity,behind=tail*tail*gravity;
     const stroke=b.withWish ? .46 : long ? .72 : .56;
     c.fillStyle=ivory;
+    let lastColor;
     for(const a of b.arms){
       const t=age-a.delay,p=t/a.life;
       if(t<0||p>=1)continue;
@@ -455,7 +466,7 @@ function fireworkSky(canvas,field,sound){
       if((x < -pad&&tx < -pad)||(x>w+pad&&tx>w+pad)||
          (y < -pad&&ty < -pad)||(y>h+pad&&ty>h+pad))continue;
       const fade=unit((1-p)*2.15)*(.86+.14*Math.cos(t*15+a.phase));
-      c.strokeStyle=a.color;
+      if(lastColor!==a.color)c.strokeStyle=lastColor=a.color;
       c.lineWidth=Math.max(.55,weight*(1.15-p*.65));
       c.globalAlpha=fade*stroke;
       c.beginPath();c.moveTo(tx,ty);
@@ -714,6 +725,7 @@ function fireworkSky(canvas,field,sound){
     const steps=lightLoad?lightSteps:fineSteps;
     const warm=glow('#ffac3c'),pale=glow(ivory),ember=glow(gold);
     c.fillStyle=ivory;
+    let lastColor;
     for(let i=0;i<streams.length;i+=soft?3:lightLoad||area.height<245?2:1){
       const p=streams[i],t=(at-p.at)*seconds;
       if(t<0||t>=3)continue;
@@ -721,7 +733,7 @@ function fireworkSky(canvas,field,sound){
       const r=radius*(soft ? (p.side ? .59:.84):p.side ? .79:1.17);
       const alpha=(soft ? .55:1)*unit((3-t)*.82)*(.75+.25*Math.sin(t*14+p.phase));
       const trail=p.warm?'#ffac3c':ivory;
-      c.strokeStyle=trail;
+      if(lastColor!==trail)c.strokeStyle=lastColor=trail;
       c.globalAlpha=.76*alpha;c.lineWidth=unitSize*(1.15-t*.19);
       c.beginPath();
       const drag=Math.exp(-t*2.25);
@@ -840,8 +852,11 @@ function fireworkSky(canvas,field,sound){
     }
     function advance(dt){
       const previous=beat;
-      // Leave the timing intact on slow devices. Reduce only the fine sparks.
-      if(dt>.045&&++slowFrames>=6)lightLoad=true;
+      // Isolated late callbacks should not add up across a whole show and
+      // switch an otherwise smooth finale into the sustained-load mode.
+      if(dt>.045){
+        if(++slowFrames>=6)lightLoad=true;
+      }else if(dt<.035&&slowFrames)slowFrames--;
       const song=sound?.nightBeat();
       // No waiting for a download. Late playback joins at the visible beat.
       const predicted=beat+dt/seconds;
@@ -1060,7 +1075,7 @@ function fireworkSky(canvas,field,sound){
       else burst(r.tx,r.ty,r.r,r.id);
     }
     for(let i=blooms.length-1;i>=0;i--){
-      if(time-blooms[i].born>=blooms[i].life)blooms.splice(i,1);
+      if(time-blooms[i].born>=blooms[i].life)retireBloom(i);
       else paintBloom(blooms[i]);
     }
     c.restore();
@@ -1150,6 +1165,7 @@ function fireworkSky(canvas,field,sound){
     clock.stop();
     if(premiere)finishShow();
     rockets.length=blooms.length=stars.length=meteors.length=0;
+    spareArms.length=0;
     w=h=0;
     canvas.width=canvas.height=1;
     clearWishes();
