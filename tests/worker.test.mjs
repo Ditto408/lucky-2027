@@ -1,19 +1,63 @@
-// Run with node --test tests/worker.test.mjs. No live data or network access.
+// Node 24: node --test tests/worker.test.mjs. No network or persisted test data.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import worker from "../worker/worker.js";
 
+const schema = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
+const { wishKey, splitGraphemes } = globalThis.blessingPolicy;
 const ORIGIN = "https://ditto408.github.io";
-const realNow = Date.now, realFetch = globalThis.fetch;
-let now, upstream, calls, cache;
+const realNow = Date.now, realFetch = globalThis.fetch, realCaches = globalThis.caches;
+let now, sql, db, network, cache;
+const client = n => ({ clientId: n.toString(16).padStart(32, "0") });
+
+// Run the Worker's actual SQL with D1-shaped results and transactional batches.
+// The hook can delay a captured snapshot or simulate a database read failure.
+class D1 {
+  reads = 0;
+  batches = 0;
+  onRead = null;
+
+  prepare(query) {
+    const statement = sql.prepare(query);
+    const bound = (...args) => ({
+      bind: bound,
+      all: async () => {
+        this.reads++;
+        const results = statement.all(...args);
+        if (this.onRead) await this.onRead();
+        return { success: true, results };
+      },
+      run: () => ({ success: true, meta: { changes: statement.run(...args).changes } }),
+    });
+    return bound();
+  }
+
+  async batch(statements) {
+    this.batches++;
+    sql.exec("BEGIN");
+    try {
+      const results = statements.map(stmt => stmt.run());
+      sql.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sql.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
 beforeEach(() => {
   now = realNow();
   Date.now = () => now;
-  calls = [];
-  upstream = () => { throw new Error("Unexpected request"); };
-  globalThis.fetch = async (url, init) => {
-    calls.push(init.method);
-    return upstream(init);
+  sql = new DatabaseSync(":memory:");
+  sql.exec(schema);
+  db = new D1();
+  network = [];
+  globalThis.fetch = async url => {
+    network.push(String(url));
+    throw new Error("Unexpected external request");
   };
   cache = new Map();
   globalThis.caches = { default: {
@@ -22,248 +66,262 @@ beforeEach(() => {
       if (hit?.expires > now) return new Response(hit.value);
     },
     async put(key, response) {
-      const seconds = Number(response.headers.get("Cache-Control").split("=")[1]);
+      const seconds = Number(response.headers.get("Cache-Control").match(/max-age=(\d+)/)[1]);
       cache.set(key.url, { value: await response.text(), expires: now + seconds * 1000 });
     },
+    async delete(key) { return cache.delete(key.url); },
   }};
 });
+
 afterEach(() => {
+  sql.close();
   globalThis.fetch = realFetch;
   Date.now = realNow;
-  delete globalThis.caches;
+  if (realCaches === undefined) delete globalThis.caches;
+  else globalThis.caches = realCaches;
+  assert.deepEqual(network, [], "D1 requests must never contact GitHub");
 });
 
-const rows = (...texts) => Response.json(texts.map(s => ({ title: "[祝福] " + s })), { headers: { ETag: '"first"' } });
-const created = () => new Response(null, { status: 201 });
-async function request(text, { origin = ORIGIN, ip, method = text ? "POST" : "GET" } = {}) {
-  const headers = { Origin: origin };
-  if (ip) headers["CF-Connecting-IP"] = ip;
-  const req = new Request("https://local.test/", { method, headers, body: text && JSON.stringify({ text }) });
-  const res = await worker.fetch(req, { GH_TOKEN: "local-fixture" });
-  return { status: res.status, headers: res.headers, cache: res.headers.get("X-Cache"),
-    data: res.status === 204 ? null : await res.json() };
+function seed(text, number, at = now - 1000) {
+  return sql.prepare("INSERT OR IGNORE INTO blessings(text, wish_key, issue_number, created_at) VALUES(?,?,?,?)")
+    .run(text, wishKey(text), number, at).changes;
 }
 
-test("16 simultaneous cold reads share one result, each with its own CORS headers", async () => {
-  upstream = () => rows("羊年好", "羊年好！", "11111111", "12345678");
-  const responses = await Promise.all(Array.from({ length: 16 }, (_, idx) =>
-    request(null, { origin: idx ? ORIGIN : "http://localhost:8090" })));
-  assert.deepEqual(calls, ["GET"]);
-  for (const [idx, res] of responses.entries()) {
-    assert.deepEqual(res.data.items, ["羊年好", "11111111"]);
-    assert.equal(res.headers.get("Access-Control-Allow-Origin"), idx ? ORIGIN : "http://localhost:8090");
-  }
-  assert.equal((await request()).cache, "HIT");
-  assert.equal(calls.length, 1);
-});
+function stored() {
+  return sql.prepare("SELECT text FROM blessings ORDER BY id").all().map(row => row.text);
+}
 
-test("8 concurrent matching posts make one write and 7 confirmed duplicates", async () => {
-  upstream = created;
-  const results = await Promise.all(Array.from({ length: 8 }, (_, i) => request(i % 2 ? "平安" : "平安！")));
-  assert.deepEqual(calls, ["POST"]);
-  assert.equal(results.filter(r => r.data.ok).length, 8);
-  assert.equal(results.filter(r => r.data.deduplicated).length, 7);
-  assert.equal((await request("平安")).data.deduplicated, true);
-  assert.equal(calls.length, 1);
-});
-
-test("an older GET finishing after POST cannot make its stale list fresh", async () => {
-  let finish, started;
-  const gate = new Promise(resolve => { started = resolve; });
-  upstream = init => init.method === "POST" ? created() : new Promise(resolve => {
-    finish = resolve;
-    started();
+async function request(text, {
+  origin = ORIGIN, ip = "192.0.2.1", clientId, env = { DB: db },
+  method = text == null ? "GET" : "POST",
+  body = method === "POST" ? JSON.stringify({ text, clientId }) : undefined, headers = {},
+} = {}) {
+  const req = new Request("https://local.test/", {
+    method, body, headers: { Origin: origin, "CF-Connecting-IP": ip, ...headers },
   });
+  const res = await worker.fetch(req, env);
+  const raw = await res.text();
+  return { status: res.status, headers: res.headers, cache: res.headers.get("X-Cache"),
+    data: raw ? JSON.parse(raw) : null };
+}
+
+test("re-import preserves previous issues, including identical text, and the feed deduplicates", async () => {
+  seed("羊年好", 1);
+  seed("羊年好！", 2);
+  seed("11111111", 3, now - 2000);
+  seed("12345678", 4);
+  sql.exec(schema);
+  assert.equal(seed("羊年好", 1), 0);
+  assert.deepEqual(stored(), ["羊年好", "羊年好！", "11111111", "12345678"]);
+  assert.deepEqual((await request()).data, { items: ["羊年好！", "11111111"] });
+});
+
+test("feed returns at most 100 blessings in descending timestamp order", async () => {
+  const texts = Array.from({ length: 113 }, (_, i) => "好事连连" + i);
+  texts.forEach((text, i) => seed(text, i + 1, now - i));
+  assert.deepEqual((await request()).data, { items: texts.slice(0, 100) });
+});
+
+test("16 simultaneous cold reads share one query, each with its own CORS headers", async () => {
+  seed("羊年好", 1);
+  const responses = await Promise.all(Array.from({ length: 16 }, (_, i) =>
+    request(null, { origin: i ? ORIGIN : "http://localhost:8090" })));
+  assert.equal(db.reads, 1);
+  for (const [i, res] of responses.entries()) {
+    assert.deepEqual(res.data.items, ["羊年好"]);
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"), i ? ORIGIN : "http://localhost:8090");
+    assert.equal(res.headers.get("Vary"), "Origin");
+  }
+});
+
+test("even an empty feed is fresh for 10 seconds, then revalidated", async () => {
+  assert.deepEqual((await request()).data.items, []);
+  seed("顺心", 1);
+  now += 9999;
+  assert.equal((await request()).cache, "HIT");
+  assert.equal(db.reads, 1);
+  now++;
+  assert.deepEqual((await request()).data.items, ["顺心"]);
+  assert.equal(db.reads, 2);
+});
+
+test("a confirmed POST invalidates a fresh feed and preserves previous wishes", async () => {
+  seed("原来", 1);
+  await request();
+  now++;
+  assert.deepEqual((await request("新愿", client(1))).data, { ok: true });
+  now++;
+  assert.deepEqual((await request()).data.items, ["新愿", "原来"]);
+  assert.equal((await request()).cache, "HIT");
+});
+
+test("a GET finishing after a POST cannot make its older snapshot fresh", async () => {
+  seed("旧愿望", 1);
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  db.onRead = () => {
+    started.resolve();
+    return release.promise;
+  };
   const old = request();
-  await gate;
-  assert.equal((await request("新愿望")).data.ok, true);
-  finish(rows("旧愿望"));
+  await Promise.race([started.promise, old.then(() => assert.fail("cold GET skipped D1"))]);
+  db.onRead = null;
+  now++;
+  const result = await request("新愿望", client(1));
+  release.resolve();
   await old;
+  assert.equal(result.data.ok, true);
   now++;
-  upstream = () => rows("新愿望", "旧愿望");
   assert.deepEqual((await request()).data.items, ["新愿望", "旧愿望"]);
-  assert.equal((await request()).cache, "HIT");
 });
 
-test("304 revalidates a good snapshot, including an empty feed", async () => {
-  upstream = () => rows();
+test("a D1 outage serves an existing snapshot for less than 180 seconds, never as fresh", async () => {
+  seed("顺心", 1);
   await request();
-  now += 31000;
-  let conditional;
-  upstream = init => {
-    conditional = init.headers["If-None-Match"];
-    return new Response(null, { status: 304 });
-  };
-  const res = await request();
-  assert.equal(conditional, '"first"');
-  assert.equal(res.cache, "REVALIDATED");
-  assert.deepEqual(res.data.items, []);
-  assert.equal((await request()).cache, "HIT");
-});
-
-test("a 201 preceding a lagging list stays visible and is rechecked quickly", async () => {
-  upstream = () => rows("原来");
-  await request();
-  now++;
-  upstream = created;
-  assert.equal((await request("新愿")).data.ok, true);
-  now++;
-  upstream = () => new Response(null, { status: 304 });
-  const recent = await request();
-  assert.equal(recent.cache, "RECENT");
-  assert.deepEqual(recent.data.items, ["新愿","原来"]);
-  now += 2500;
-  upstream = () => rows("后来","新愿","原来");
-  assert.deepEqual((await request()).data.items, ["后来","新愿","原来"]);
-  assert.deepEqual(calls, ["GET","POST","GET","GET"]);
-});
-
-test("a failed creation is never displayed as a confirmed wish", async () => {
-  upstream = () => new Response("",{status:502});
-  assert.equal((await request("待定")).status, 502);
-  upstream = () => rows("原来");
-  assert.deepEqual((await request()).data.items, ["原来"]);
-});
-
-test("malformed list cannot overwrite good data; outage fallback expires", async () => {
-  upstream = () => rows("顺心");
-  await request();
-  now += 31000;
-  upstream = () => Response.json({ message: "unexpected response" });
-  const res = await request();
-  assert.equal(res.cache, "STALE");
-  assert.deepEqual(res.data.items, ["顺心"]);
+  db.onRead = () => { throw new Error("unavailable"); };
+  now += 10000;
+  const stale = await request();
+  assert.equal(stale.cache, "STALE");
+  assert.deepEqual(stale.data.items, ["顺心"]);
+  now += 169999;
   assert.equal((await request()).cache, "STALE");
-  assert.equal(calls.length, 3);
-  now += 151000;
-  assert.equal((await request()).status, 502);
-  now += 6000;
-  upstream = () => rows("新年");
-  assert.deepEqual((await request()).data.items, ["新年"]);
-});
-
-test("read retries once on a temporary outage and recovers", async () => {
-  upstream = () => calls.length === 1 ? new Response("", { status: 502 }) : rows("平安");
-  assert.deepEqual((await request()).data.items, ["平安"]);
-  assert.deepEqual(calls, ["GET", "GET"]);
-});
-
-test("rate-limit signals pause upstream attempts for reads and writes", async () => {
-  upstream = () => new Response("", {status: 429, headers: { "Retry-After": "120" }});
-  const res = await request();
-  assert.equal(res.status, 503);
-  assert.equal(res.headers.get("Retry-After"), "120");
-  assert.match(res.headers.get("Access-Control-Expose-Headers"), /Retry-After/);
-  now += 8000;
-  assert.equal((await request("大吉")).headers.get("Retry-After"), "112");
-  assert.deepEqual(calls, ["GET"]);
-  now += 113000;
-  upstream = created;
-  assert.equal((await request("大吉")).data.ok, true);
-});
-
-test("a lost acknowledgement triggers a fresh lookup before any second write", async () => {
-  upstream = () => { throw new Error("connection reset"); };
-  const replies = await Promise.all([request("顺意"), request("顺意")]);
-  assert.ok(replies.every(r => r.status === 502 && !r.data.ok));
-  now += 6500;
-  assert.equal((await request("顺意")).status, 503);
-  assert.deepEqual(calls, ["POST"]);
-  now += 5000;
-  upstream = () => rows("顺意");
-  assert.equal((await request("顺意")).data.deduplicated, true);
-  assert.deepEqual(calls, ["POST", "GET"]);
-});
-
-test("retry after an unconfirmed failure requires a valid feed without that wish", async () => {
-  upstream = () => new Response("", {status: 500});
-  await request("欢喜");
-  now += 11000;
-  assert.equal((await request("欢喜")).status, 502);
-  upstream = init => init.method === "GET" ? rows("平安") : created();
-  assert.deepEqual((await request("欢喜")).data, { ok: true });
-  assert.deepEqual(calls, ["POST", "GET", "GET", "POST"]);
-});
-
-test("a fresh matching wish avoids duplicate creation, a stale one does not", async () => {
-  upstream = () => rows("欢迎");
-  await request();
-  assert.equal((await request("欢迎")).data.deduplicated, true);
-  now += 31000;
-  upstream = created;
-  assert.deepEqual((await request("欢迎")).data, { ok: true });
-});
-
-test("cache failures do not prevent a valid read or a confirmed post", async () => {
-  delete globalThis.caches;
-  upstream = init => init.method === "GET" ? rows("平安") : created();
-  assert.deepEqual((await request()).data.items, ["平安"]);
-  assert.deepEqual((await request("好运")).data, { ok: true });
-});
-
-test("parallel submissions on the same IP respect the six-second limit", async () => {
-  const client = { ip: "192.0.2.1" };
-  upstream = created;
-  const results = await Promise.all([request("开心",client), request("快乐",client)]);
-  assert.deepEqual(results.map(r => r.status).sort(), [200, 429]);
-  assert.equal((await request("大吉",client)).status, 429);
+  now++;
+  const expired = await request();
+  assert.equal(expired.status, 503);
+  assert.equal(expired.headers.get("Retry-After"), "6");
+  assert.match(expired.headers.get("Access-Control-Expose-Headers"), /Retry-After/);
+  db.onRead = null;
+  seed("新春", 2, now);
   now += 6100;
-  assert.equal((await request("大吉",client)).status, 200);
+  assert.deepEqual((await request()).data.items, ["新春", "顺心"]);
 });
 
-test("preflight, moderation and payload limits do not call GitHub", async () => {
-  assert.equal((await request(null, { method: "OPTIONS" })).status, 204);
-  assert.equal((await request("好运", { origin: "https://example.org" })).status, 403);
-  assert.equal((await request("12345678")).status, 422);
-  assert.equal((await request("好".repeat(41))).status, 400);
-  assert.equal((await request("好".repeat(400))).status, 413);
-  assert.equal((await request("好运\ud800呀")).status, 400);
-  assert.deepEqual(calls, []);
+test("missing D1 configuration returns 503 and never attempts a legacy write", async () => {
+  const env = {};
+  assert.equal((await request(null, { env })).status, 503);
+  assert.equal((await request("新年", { env })).status, 503);
+  assert.equal(db.batches, 0);
 });
 
-test("a stalled response body times out, then a single retry succeeds", async () => {
-  let aborted = false;
-  upstream = ({ signal }) => calls.length > 1 ? rows("平安") : new Response(new ReadableStream({
-    start(controller) {
-      signal.addEventListener("abort", () => {
-        aborted = true;
-        controller.error(new Error("cancelled"));
-      });
-    },
-  }));
-  const res = await request();
-  assert.equal(aborted, true);
-  assert.deepEqual(calls, ["GET", "GET"]);
-  assert.deepEqual(res.data.items, ["平安"]);
+test("a failed insert rolls back the sender limit and never appears confirmed", async () => {
+  seed("原来", 1);
+  sql.exec("CREATE TRIGGER offline BEFORE INSERT ON blessings BEGIN SELECT RAISE(ABORT,'offline'); END");
+  const response = await request("新年好", client(1));
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("Retry-After"), "6");
+  assert.equal(db.batches, 1);
+  assert.deepEqual(stored(), ["原来"]);
+  assert.deepEqual(sql.prepare("SELECT * FROM sender_limits").all(), []);
+  assert.deepEqual((await request()).data.items, ["原来"]);
+  sql.exec("DROP TRIGGER offline");
+  assert.deepEqual((await request("新年好", client(1))).data, { ok: true });
 });
 
-test("a quota reset is respected without replaying the creation", async () => {
-  const reset = Math.ceil(now / 1000) + 180;
-  upstream = () => new Response(null, { status: 403, headers: {
-    "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": String(reset),
-  }});
-  const reply = await request("羊年大吉🐑");
-  assert.equal(reply.status, 503);
-  assert.ok(Number(reply.headers.get("Retry-After")) >= 180);
-  assert.equal((await request()).status, 503);
-  assert.deepEqual(calls, ["POST"]);
+test("32 clients on one Wi-Fi can each post concurrently", async () => {
+  const texts = Array.from({ length: 32 }, (_, i) => "新年好" + i);
+  const replies = await Promise.all(texts.map((text, i) => request(text, client(i + 1))));
+  for (const reply of replies) {
+    assert.equal(reply.status, 200);
+    assert.deepEqual(reply.data, { ok: true });
+  }
+  assert.deepEqual(stored().sort(), texts.sort());
 });
 
-test("40 graphemes make it through creation and the feed; 41 do not get truncated", async () => {
-  const text = "愿新年山河无恙，愿一家人甜甜蜜蜜👨‍👩‍👧‍👦，年年有余，岁岁安康！🎆🐑好运常伴你我·001";
-  const policy = globalThis.blessingPolicy;
-  assert.equal(policy.splitGraphemes(text).length, 40);
-  let saved;
-  upstream = init => {
-    if (init.method === "POST") {
-      saved = JSON.parse(init.body);
-      return created();
-    }
-    return Response.json([saved, { title: "[祝福] " + text + "呀" }]);
+test("a lost acknowledgement followed by a retry cannot persist the same wish twice", async () => {
+  const commit = db.batch.bind(db);
+  db.batch = async statements => {
+    await commit(statements);
+    throw new Error("response lost after commit");
   };
-  assert.equal((await request(text)).status, 200);
-  assert.equal(saved.title, "[祝福] " + text);
+  assert.equal((await request("如愿", client(1))).status, 503);
+  assert.deepEqual(stored(), ["如愿"]);
+  db.batch = commit;
+  now += 6250;
+  assert.deepEqual((await request("如愿", client(1))).data, { ok: true, deduplicated: true });
+  assert.deepEqual(stored(), ["如愿"]);
+});
+
+test("parallel submissions from one client share a 6-second limit even after changing IP", async () => {
+  const sender = client(1);
+  const results = await Promise.all(["开心", "快乐", "万事如意"].map(text => request(text, sender)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 429, 429]);
+  const blocked = results.find(r => r.status === 429);
+  assert.equal(blocked.headers.get("Retry-After"), "6");
+  assert.equal(stored().length, 1);
+  cache.clear();
+  now += 5999;
+  assert.equal((await request("大吉", { ...sender, ip: "192.0.2.2" })).status, 429);
+  now++;
+  assert.equal((await request("大吉", sender)).status, 200);
+  assert.equal(stored().length, 2);
+});
+
+test("legacy browsers keep IP-based limits without blocking modern browsers on that IP", async () => {
+  assert.equal((await request("开心")).status, 200);
+  assert.equal((await request("快乐")).status, 429);
+  assert.equal((await request("新年", client(1))).status, 200);
+  assert.equal((await request("团圆", { ip: "192.0.2.2" })).status, 200);
+  now += 6000;
+  assert.equal((await request("如意")).status, 200);
+});
+
+test("invalid explicit client IDs are rejected before writing anything", async () => {
+  for (const clientId of ["", "a".repeat(31), "b".repeat(33), "A".repeat(32), "g".repeat(32), null, 42]) {
+    const res = await request("好运", { clientId });
+    assert.equal(res.status, 400);
+    assert.equal(res.data.error, "invalid_client");
+  }
+  assert.equal(db.batches, 0);
+});
+
+test("concurrent matching wishes share one record for five minutes, across browsers", async () => {
+  const results = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+    request(i % 2 ? "平安" : "平安！", client(i + 1))));
+  assert.ok(results.every(r => r.status === 200 && r.data.ok));
+  assert.equal(results.filter(r => r.data.deduplicated).length, 7);
+  assert.equal(stored().length, 1);
+  cache.clear();
+  now += 299999;
+  assert.deepEqual((await request("平安", client(9))).data, { ok: true, deduplicated: true });
+  now += 2;
+  assert.deepEqual((await request("平安", client(10))).data, { ok: true });
+  assert.equal(stored().length, 2);
+  assert.deepEqual((await request()).data.items, ["平安"]);
+});
+
+test("cache failures do not prevent reads, confirmed writes, deduplication or rate limiting", async () => {
+  delete globalThis.caches;
+  assert.deepEqual((await request("平安", client(1))).data, { ok: true });
+  assert.equal((await request("开心", client(1))).status, 429);
+  assert.equal((await request("平安", client(2))).data.deduplicated, true);
+  assert.deepEqual((await request()).data.items, ["平安"]);
+});
+
+test("origin, preflight, method, body size and moderation checks precede all database work", async () => {
+  const origin = "https://example.org";
+  assert.equal((await request(null, { method: "OPTIONS" })).status, 204);
+  assert.equal((await request(null, { method: "OPTIONS", origin })).status, 403);
+  assert.equal((await request(null, { method: "PUT" })).status, 405);
+  assert.equal((await request("好运", { origin })).status, 403);
+  assert.equal((await request("好运", { headers: { "Content-Length": "1025" } })).status, 413);
+  assert.equal((await request("好".repeat(400))).status, 413);
+  assert.equal((await request("好", { body: "{" })).status, 400);
+  assert.equal((await request("好", { body: new Uint8Array([255]) })).status, 400);
+  assert.equal((await request("好运\ud800呀")).status, 400);
+  assert.equal((await request("  \n")).status, 400);
+  assert.equal((await request("好".repeat(41))).status, 400);
+  const blocked = await request("12345678");
+  assert.equal(blocked.status, 422);
+  assert.equal(blocked.data.moderated, true);
+  assert.equal(db.reads, 0);
+  assert.equal(db.batches, 0);
+  assert.deepEqual((await request("11111111")).data, { ok: true });
+});
+
+test("40 graphemes survive a round trip and 41 are rejected without truncation", async () => {
+  const text = "愿新年山河无恙，愿一家人甜甜蜜蜜👨‍👩‍👧‍👦，年年有余，岁岁安康！🎆🐑好运常伴你我·001";
+  assert.equal(splitGraphemes(text).length, 40);
+  assert.equal((await request(text, client(1))).status, 200);
   assert.deepEqual((await request()).data.items, [text]);
-  assert.equal((await request(text + "呀")).data.error, "too_long");
-  assert.deepEqual(calls, ["POST", "GET"]);
+  assert.equal((await request(text + "呀", client(2))).data.error, "too_long");
+  assert.deepEqual(stored(), [text]);
 });

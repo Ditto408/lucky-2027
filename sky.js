@@ -146,15 +146,25 @@ function fireworkSky(canvas,field,sound){
         node.style.maxWidth='none';
         node.style.fontSize='20px';
         item.units=line.offsetWidth/20;
+        if(line.childElementCount===2){
+          item.phrase=Math.max(line.firstChild.offsetWidth,line.lastChild.offsetWidth)/20;
+        }
       }
       const units=item.units||length;
-      size*=length>24 ? .89 : .95;
       // Allow a modest reduction to avoid an extra row for a few letters.
       const lineLimit=available<400&&room>=120?16.5:22;
-      const rows=Math.max(1,Math.ceil(units/lineLimit),Math.ceil(units*size*.88/maxWidth));
+      const rows=Math.max(1,Math.ceil(units/lineLimit),Math.ceil(units*size*.8/maxWidth));
       const target=units/rows;
-      size=Math.min(size,maxWidth/(target+(rows>1 ? .8 : .1)));
-      maxWidth=Math.min(maxWidth,Math.ceil(size*(target+1.5)));
+      // Taper by the actual ink width instead of shrinking abruptly at 25
+      // characters. A line of narrow letters can keep a larger type size.
+      size*=clamp(1-(units-12)*.0025,.9,1);
+      // Keep both halves of paired Chinese wishes intact, even if uneven.
+      const phrase=(item.phrase||0)+.3;
+      size=Math.min(size,maxWidth/Math.max(phrase,target+(rows>1 ? .8 : .1)));
+      // Leave room for word boundaries so a date or a single English word
+      // doesn't spill onto a third line in an otherwise roomy field.
+      const slack=rows>1&&/\s/.test(item.text)?Math.min(target*.32,4):1.5;
+      maxWidth=Math.min(maxWidth,Math.ceil(size*Math.max(phrase,target+slack)));
     }else{
       size=Math.min(size,maxWidth/length/1.08);
     }
@@ -162,12 +172,21 @@ function fireworkSky(canvas,field,sound){
     node.style.fontSize=Math.max(14,size)+'px';
     // Recheck real wrapping after orientation changes or the keyboard closes.
     // Keep the wish itself visible even if the sender label won't fit.
-    if(node.offsetHeight>room){
-      node.classList.add('compact');
-      node.style.maxWidth=available+'px';
-      const height=node.offsetHeight;
-      if(height>room)node.style.fontSize=Math.max(13,Math.floor(size*room/height))+'px';
+    if(node.offsetHeight<=room)return;
+    node.style.maxWidth=available+'px';
+    if(maxWidth<available&&node.offsetHeight<=room)return;
+    node.classList.add('compact');
+    if(node.offsetHeight<=room)return;
+    // A tiny change in size can remove an entire line. Only probe when the
+    // full-width compact layout still doesn't fit, never during animation.
+    let low=13,high=Math.max(14,size);
+    for(let i=0;i<5&&high-low>.25;i++){
+      const mid=(low+high)/2;
+      node.style.fontSize=mid+'px';
+      if(node.offsetHeight<=room)low=mid;
+      else high=mid;
     }
+    node.style.fontSize=low+'px';
   }
   // Two rows on phones, a triangle on desktop. The text and the rocket
   // share one anchor, including when a long message needs more space.

@@ -1,8 +1,7 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
-  const GH_REPO='Ditto408/lucky-2027';
-  // 填入免登录持久化接口地址（如免费 Cloudflare Worker），游客无需登录 GitHub 即可直接写入
+  // The Worker owns both public reads and writes.
   const BLESSING_API='https://lucky-2027-blessing.481916424.workers.dev/';
   const cards=[
     ['暴富咩','财运','钱包吃撑了','愿你今年数钱数到手酸'],
@@ -31,7 +30,7 @@
     localStorage.removeItem('lucky-sheep-2027.collection.v1');
     localStorage.removeItem('lucky-cat-2027.collection.v1');
   }catch{}
-  const myBlessKey='lucky-sheep-2027.my-blessings.v1', ghCacheKey='lucky-sheep-2027.gh-blessings.v1';
+  const myBlessKey='lucky-sheep-2027.my-blessings.v1';
   const pendingBlessKey='lucky-sheep-2027.pending-blessings.v1';
   const urlParams=new URLSearchParams(location.search);
   if(urlParams.has('reset')||urlParams.has('fresh')){
@@ -44,7 +43,7 @@
   let myBlessings=[], pendingBlessings=[];
   try{const arr=JSON.parse(localStorage.getItem(myBlessKey)||'[]');if(Array.isArray(arr))myBlessings=arr.filter(s=>typeof s==='string'&&s.trim())}catch{}
   try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
-  let ghBlessings=[], ghLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
+  let sharedBlessings=[], feedLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
 
   let rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, resetArmed=false;
   let cardRevision=0, messageRevision=0;
@@ -126,73 +125,81 @@
     const shortFortune=s=>/^愿你今年数钱数到手酸[，,\s]*花钱不用再?做阅读理解[呀啦啊！!。.\s]*$/.test(s)?cards[0][3]:s;
     // A successful post also comes back in the public feed. Count it only once.
     const mine=new Set([...myBlessings,...pendingBlessings].map(s=>shortFortune(s.trim())));
-    const shared=[...new Set(ghBlessings.map(s=>shortFortune(s.trim())))].filter(s=>!mine.has(s));
+    const shared=[...new Set(sharedBlessings.map(s=>shortFortune(s.trim())))].filter(s=>!mine.has(s));
     if(shared.length<6)shared.push(...defaultBlessings.filter(s=>!mine.has(s)));
     sky.setBlessings(shared,[...mine]);
   }
-  async function fetchGitHubPublicBlessings(){
-    const {res,data}=await fetchJsonWithTimeout(`https://api.github.com/repos/${GH_REPO}/issues?state=open&per_page=100`,{
-      headers:{Accept:'application/vnd.github+json'}
-    });
-    if(!res.ok||!Array.isArray(data))return null;
-    return data.map(policy.issueText).filter(Boolean);
-  }
+  const feedCacheKey='lucky-sheep-2027.public-blessings.v2';
   const feedTTL=60000;
   let refreshedAt=0,feedTimer,feedRevision=0;
+  // Older tabs can still write the old cache. Use it only on first upgrade,
+  // and revalidate immediately even if its timestamp was recent.
+  function restoreFeed(){
+    try{
+      const saved=localStorage.getItem(feedCacheKey);
+      const cached=JSON.parse(saved??localStorage.getItem('lucky-sheep-2027.gh-blessings.v1'));
+      if(!Array.isArray(cached?.items))return;
+      sharedBlessings=publicItems(cached.items);
+      if(saved&&cached.ts>0&&cached.ts<=Date.now())refreshedAt=cached.ts;
+    }catch{}
+  }
   function storeFeed(){
-    try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:refreshedAt,items:ghBlessings}))}catch{}
+    try{localStorage.setItem(feedCacheKey,JSON.stringify({ts:refreshedAt,items:sharedBlessings}))}catch{}
     syncBlessingPool();
   }
-  async function loadGitHubBlessings(force=false){
-    if(!policy||ghLoading)return;
-    if(!refreshedAt){
-      try{
-        const cached=JSON.parse(localStorage.getItem(ghCacheKey)||'null');
-        if(Array.isArray(cached?.items)&&cached.ts>0&&cached.ts<=Date.now()){
-          ghBlessings=publicItems(cached.items);
-          refreshedAt=cached.ts;
-          syncBlessingPool();
-        }
-      }catch{}
-    }
-    if(!force&&Date.now()-refreshedAt<feedTTL)return;
-    ghLoading=true;
+  async function loadPublicFeed(force=false){
+    if(!policy||!BLESSING_API||feedLoading)return;
+    if(!force&&refreshedAt&&Date.now()-refreshedAt<feedTTL)return;
+    feedLoading=true;
     const revision=feedRevision;
     try{
-      let items=null;
-      if(BLESSING_API){
-        try{
-          const {res,data}=await fetchJsonWithTimeout(BLESSING_API);
-          if(res.ok&&Array.isArray(data?.items))items=data.items;
-        }catch{}
-      }
-      if(items===null){
-        try{items=await fetchGitHubPublicBlessings()}catch{}
-      }
+      const {res,data}=await fetchJsonWithTimeout(BLESSING_API,{cache:'no-store'});
+      if(!res.ok||!Array.isArray(data?.items)||data.error||data.items.some(s=>typeof s!=='string'))return;
       // An earlier GET can finish after the POST confirming a new wish.
-      if(Array.isArray(items)&&revision===feedRevision){
-        ghBlessings=publicItems(items);
-        refreshedAt=Date.now();
-        storeFeed();
-      }
+      if(revision!==feedRevision)return;
+      sharedBlessings=publicItems(data.items);
+      refreshedAt=Date.now();
+      storeFeed();
+    }catch{
+      // Keep the last good feed until the Worker responds again.
     }finally{
-      ghLoading=false;
+      feedLoading=false;
     }
   }
   function refreshWhileVisible(){
     clearTimeout(feedTimer);
     if(party.hidden||document.hidden)return;
-    loadGitHubBlessings();
+    loadPublicFeed();
     feedTimer=setTimeout(refreshWhileVisible,feedTTL);
+  }
+  // Generate this only when sending. The rate limit identifies a browser
+  // independently of network address, without collecting device attributes.
+  const clientKey='lucky-sheep-2027.blessing-client.v1';
+  let localClientId='';
+  function getClientId(){
+    if(localClientId)return localClientId;
+    try{
+      const saved=localStorage.getItem(clientKey);
+      if(/^[0-9a-f]{32}$/.test(saved))return localClientId=saved;
+    }catch{}
+    const bytes=new Uint8Array(16);
+    try{globalThis.crypto.getRandomValues(bytes)}
+    catch{
+      // Compatibility for old embedded browsers. This ID grants no access.
+      for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+    }
+    localClientId=Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+    try{localStorage.setItem(clientKey,localClientId)}catch{}
+    return localClientId;
   }
   async function postBlessingOnce(text){
     return fetchJsonWithTimeout(BLESSING_API,{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({text})
+      body:JSON.stringify({text,clientId:getClientId()})
     });
   }
-  const postGap=6250; // Allow for the Worker's six-second limit per IP.
+  const postGap=6250; // Allow for the Worker's six-second limit per browser.
   let retryTimer,retryCount=0,nextPostAt=0;
   function reportDelivery(text,message){
     if(lastSubmit.text!==text)return;
@@ -244,7 +251,7 @@
               }else{
                 message='祝福已公开，大家都能看到啦！';
                 feedRevision++;
-                ghBlessings=publicItems([text,...ghBlessings]);
+                sharedBlessings=publicItems([text,...sharedBlessings]);
                 storeFeed();
               }
             }else if(res.status===422||data?.moderated){
@@ -266,6 +273,7 @@
       flushingPending=false;
     }
   }
+  restoreFeed();
   syncBlessingPool();
 
   const fineMotion=matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)').matches;
@@ -764,7 +772,7 @@
     if(notice||!BLESSING_API){report(notice||'已在本机绽放，未公开');return}
     const now=Date.now();
     const duplicate=pendingBlessings.includes(text);
-    if(!duplicate&&now-refreshedAt<feedTTL&&ghBlessings.some(s=>policy.wishKey(s)===policy.wishKey(text))){
+    if(!duplicate&&now-refreshedAt<feedTTL&&sharedBlessings.some(s=>policy.wishKey(s)===policy.wishKey(text))){
       report('已有相同祝福，不重复发布');
       return;
     }
@@ -943,7 +951,7 @@
     else if(!e.shiftKey && document.activeElement===z){e.preventDefault();a.focus()}
   });
   document.addEventListener('visibilitychange',refreshWhileVisible);
-  window.addEventListener('online',()=>{flushPendingBlessings();if(!party.hidden)loadGitHubBlessings(true)});
+  window.addEventListener('online',()=>{flushPendingBlessings();if(!party.hidden)loadPublicFeed(true)});
   // Same-document navigation and cache restores keep this round in memory.
   window.addEventListener('popstate',event=>{
     if(event.state?.fireworks===visit&&unlockedParty){

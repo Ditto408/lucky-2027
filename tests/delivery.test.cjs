@@ -9,22 +9,26 @@ const app=read('app.js'),policy=read('worker/moderation.js');
 const start=app.indexOf('  function savePendingBlessings(');
 const end=app.indexOf('\n  syncBlessingPool();',app.indexOf('  async function flushPendingBlessings('));
 assert.ok(start>=0&&end>start);
-const script=new vm.Script(policy+'\n'+app.slice(start,end)+'\nthis.state=()=>({retryCount,flushingPending,ghLoading,feedRevision,refreshedAt})');
+const script=new vm.Script(policy+'\n'+app.slice(start,end)+'\nthis.state=()=>({retryCount,flushingPending,feedLoading,feedRevision,refreshedAt})');
+const feedKey='lucky-sheep-2027.public-blessings.v2',legacyKey='lucky-sheep-2027.gh-blessings.v1';
+const clientKey='lucky-sheep-2027.blessing-client.v1';
 const now0=Date.parse('2027-01-01T00:00:00Z');
 const tick=()=>new Promise(r=>setImmediate(r));
 const ok=()=>Response.json({ok:true});
 const stall=()=>({ok:true,status:200,json:()=>new Promise(()=>{})});
 function harness(responses,queue=['新年好'],opts={}){
   let now=now0,inc=0;
-  const calls=[],timers=new Map(),storage=new Map(),sent={textContent:''};
+  const calls=[],timers=new Map(),storage=opts.storage||new Map(),sent={textContent:''};
+  const blocked=()=>{throw new Error('storage disabled')};
   const ctx=vm.createContext({
     Date:class extends Date {static now(){return now}},
     AbortController:opts.legacy?undefined:AbortController,
     navigator:{onLine:!opts.offline},pendingBlessings:[...queue],flushingPending:false,
     lastSubmit:{text:queue.at(-1),revision:1},messageRevision:1,party:{hidden:false},$:()=>sent,
-    myBlessings:[],ghBlessings:[],ghLoading:false,pendingBlessKey:'pending',ghCacheKey:'cache',
-    GH_REPO:'local/example',BLESSING_API:'worker',defaultBlessings:[],sky:{setBlessings(){}},
-    localStorage:{setItem:(k,v)=>storage.set(k,v),getItem:k=>storage.get(k)||null},
+    myBlessings:[],sharedBlessings:[],feedLoading:false,pendingBlessKey:'pending',
+    BLESSING_API:'worker',defaultBlessings:[],sky:{setBlessings(){}},
+    crypto:opts.legacy?undefined:require('node:crypto').webcrypto,
+    localStorage:opts.blocked?{setItem:blocked,getItem:blocked}:{setItem:(k,v)=>storage.set(k,v),getItem:k=>storage.get(k)||null},
     setTimeout(fn,ms){timers.set(++inc,{fn,due:now+ms});return inc},
     clearTimeout:id=>timers.delete(id),
     async fetch(url,init={}){
@@ -45,7 +49,7 @@ function harness(responses,queue=['新年好'],opts={}){
     }
     now=finish;await tick();
   };
-  return {ctx,calls,storage,sent,waits,advance,flush:ctx.flushPendingBlessings,load:ctx.loadGitHubBlessings};
+  return {ctx,calls,storage,sent,waits,advance,flush:ctx.flushPendingBlessings,load:ctx.loadPublicFeed};
 }
 test('html loads shared wish helpers before the app and scripts parse',()=>{
   const html=read('index.html');
@@ -102,7 +106,7 @@ test('ack, rate spacing, queue persistence and duplicate do not overstate delive
   assert.equal(x.ctx.state().retryCount,0);
   await x.advance(6250);assert.equal(x.calls.length,2);assert.equal(x.ctx.pendingBlessings.length,0);
   assert.equal(x.ctx.state().feedRevision,1);assert.match(x.sent.textContent,/不重复发布/);
-  assert.equal(x.ctx.ghBlessings.length,1);assert.deepEqual(x.waits(),[]);
+  assert.equal(x.ctx.sharedBlessings.length,1);assert.deepEqual(x.waits(),[]);
 });
 test('a second submission just after success waits only residual interval',async()=>{
   const x=harness([ok,ok]);await x.flush();assert.match(x.sent.textContent,/已公开/);
@@ -123,17 +127,54 @@ test('bounded backoff retains queue and retries at next entry',async()=>{
   assert.match(x.sent.textContent,/下次进入时重试/);
   await x.flush();assert.equal(x.ctx.pendingBlessings.length,0);
 });
-test('hung GET falls back, cache suppresses repeat, invalid responses preserve old data',async()=>{
-  const x=harness([stall,Response.json([{title:'[祝福] 平安'}]),new Response('{'),new Response('oops')],[]);
-  const running=x.load();await tick();await x.advance(8000);await running;
-  assert.equal(x.ctx.state().ghLoading,false);assert.equal(x.ctx.ghBlessings[0],'平安');
-  assert.equal(x.calls.length,2);await x.load();assert.equal(x.calls.length,2);
-  const old=x.storage.get('cache');await x.load(true);assert.equal(x.calls.length,4);
-  assert.equal(x.storage.get('cache'),old);assert.equal(x.ctx.ghBlessings[0],'平安');assert.deepEqual(x.waits(),[]);
+test('a cached Worker feed survives timeout and invalid responses without reading GitHub',async()=>{
+  const x=harness([Response.json({items:['平安']}),stall,new Response('{'),Response.json({items:[null]}),
+    Response.json({items:[],error:'busy'}),Response.json({items:[]},{status:503})],[]);
+  await x.load();await x.load();assert.equal(x.calls.length,1);
+  const old=x.storage.get(feedKey);
+  const running=x.load(true);await tick();await x.advance(8000);await running;
+  assert.equal(x.ctx.state().feedLoading,false);assert.equal(x.ctx.sharedBlessings[0],'平安');
+  for(let n=0;n<4;n++)await x.load(true);
+  assert.deepEqual(x.calls.map(c=>c.url),Array(6).fill('worker'));
+  assert.equal(x.storage.get(feedKey),old);assert.equal(x.ctx.sharedBlessings[0],'平安');assert.deepEqual(x.waits(),[]);
+  assert.equal(x.storage.has(clientKey),false);
+});
+test('upgrade displays the old feed until D1 replies, then ignores legacy cache writes',async()=>{
+  const storage=new Map([[legacyKey,JSON.stringify({ts:now0,items:['去年平安']})]]);
+  const x=harness([Response.json({items:['新年好']})],[],{storage});
+  assert.equal(x.ctx.sharedBlessings[0],'去年平安');
+  await x.load();
+  assert.equal(x.calls.length,1);assert.equal(x.ctx.sharedBlessings[0],'新年好');
+  storage.set(legacyKey,JSON.stringify({ts:now0,items:['旧页面']}));
+  const next=harness([],[],{storage});await next.load();
+  assert.equal(next.calls.length,0);assert.equal(next.ctx.sharedBlessings[0],'新年好');
+});
+test('a confirmed queued wish survives reload before the first feed refresh',async()=>{
+  const x=harness([ok]);await x.flush();
+  const next=harness([new Response('busy',{status:503})],[],{storage:x.storage});await next.load();
+  assert.equal(next.ctx.sharedBlessings[0],'新年好');assert.equal(next.calls.length,1);
+});
+test('client identifier is stable per browser, separate between browsers and sent only on POST',async()=>{
+  const storage=new Map([[clientKey,'bad id']]);
+  const a=harness([ok],undefined,{storage}),b=harness([ok],undefined,{storage});
+  const other=harness([ok]);
+  await a.flush();await b.flush();await other.flush();
+  const body=JSON.parse(a.calls[0].init.body);
+  assert.match(body.clientId,/^[0-9a-f]{32}$/);
+  assert.deepEqual(body,{text:'新年好',clientId:storage.get(clientKey)});
+  assert.equal(JSON.parse(b.calls[0].init.body).clientId,body.clientId);
+  assert.notEqual(JSON.parse(other.calls[0].init.body).clientId,body.clientId);
+});
+for(const legacy of [false,true])test('blocked storage preserves client ID across retries, legacy='+legacy,async()=>{
+  const x=harness([new Response('slow',{status:429}),ok],undefined,{blocked:true,legacy});
+  await x.flush();await x.advance(6250);
+  const ids=x.calls.map(c=>JSON.parse(c.init.body).clientId);
+  assert.equal(ids.length,2);assert.match(ids[0],/^[0-9a-f]{32}$/);assert.equal(ids[0],ids[1]);
+  assert.equal(x.storage.size,0);assert.equal(x.ctx.pendingBlessings.length,0);
 });
 test('late GET cannot replace an acknowledged POST',async()=>{
   let finish;
   const x=harness([()=>new Promise(r=>{finish=r}),ok]);
   const running=x.load();await x.flush();finish(Response.json({items:['过期']}));await running;
-  assert.equal(x.ctx.ghBlessings[0],'新年好');assert.deepEqual(x.waits(),[]);
+  assert.equal(x.ctx.sharedBlessings[0],'新年好');assert.deepEqual(x.waits(),[]);
 });

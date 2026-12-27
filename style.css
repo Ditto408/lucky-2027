@@ -427,7 +427,7 @@ h1{line-height:1;font-size:0}
   color:var(--light);text-shadow:0 1px 3px #090f42,0 0 .2em #101644,0 0 .52em var(--flare);
 }
 .sky-text{
-  display:block;overflow-wrap:anywhere;line-break:strict;text-wrap:balance;
+  display:block;overflow-wrap:break-word;overflow-wrap:anywhere;line-break:strict;text-wrap:balance;
   letter-spacing:.045em;
 }
 .sky-text>span{display:inline-block;max-width:100%}

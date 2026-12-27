@@ -1,10 +1,8 @@
-// Cloudflare Worker: 免登录祝福持久化接口（GitHub Issues 作为存储）
-// 环境变量 Secret: GH_TOKEN = 仅对 Ditto408/lucky-2027 具有 Issues: Read and write 的 fine-grained token
+// Cloudflare Worker. Bind the D1 database initialized with schema.sql as DB.
 import "./moderation.js";
-const { cleanText, fits, wishKey, issueText, moderateBlessing } = globalThis.blessingPolicy;
-const REPO = "Ditto408/lucky-2027";
+const { cleanText, fits, wishKey, moderateBlessing } = globalThis.blessingPolicy;
 const SITE_ORIGIN = "https://ditto408.github.io";
-const FRESH_SEC = 30, STALE_LIMIT_SEC = 180;
+const FRESH_SEC = 10, STALE_LIMIT_SEC = 180;
 const RATE_LIMIT_SEC = 6, DUP_WINDOW_SEC = 300;
 const MAX_BODY_BYTES = 1024;
 const BUDGET_MS = 5800; // Leave a margin for the client's 8s timeout.
@@ -19,6 +17,7 @@ function respond(req, status, data, extra = {}) {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
+      "X-Storage": "D1",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-store",
       "Access-Control-Allow-Origin": isAllowedOrigin(origin) ? origin : SITE_ORIGIN,
@@ -35,7 +34,7 @@ function respond(req, status, data, extra = {}) {
 // Cache API is local to a Cloudflare data center. Entries are optional, and
 // reads always build a new Response for the caller's own origin.
 function cacheKey(req, path) {
-  return new Request(new URL("/__blessings_v4/" + path, req.url));
+  return new Request(new URL("/__d1_blessings_v1/" + path, req.url));
 }
 
 async function readCache(key) {
@@ -50,7 +49,7 @@ async function store(key, data, seconds) {
     await caches.default.put(key, new Response(JSON.stringify(data), {
       headers: { "Cache-Control": "public, max-age=" + seconds },
     }));
-  } catch { /* A cache failure must not undo a successful GitHub write. */ }
+  } catch { /* A cache failure must not undo a successful D1 write. */ }
 }
 
 function failure(status, error, retryAfter = 0) {
@@ -58,222 +57,102 @@ function failure(status, error, retryAfter = 0) {
 }
 
 const timeout = () => failure(504, "upstream_timeout", RATE_LIMIT_SEC);
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Only coalesce overlapping work in this isolate. Never pass streams,
-// Requests or Responses to followers. A disconnected leader cannot pin a key.
-const flights = new Map();
-let revision = 0;
+const unavailable = () => failure(503, "upstream_busy", RATE_LIMIT_SEC);
 
-async function coalesce(key, ctx, deadline, work) {
-  let entry = flights.get(key);
-  const joined = entry && entry.until > Date.now();
-  if (!joined) {
-    entry = { until: deadline, result: null };
-    entry.result = work().finally(() => {
-      if (flights.get(key) === entry) flights.delete(key);
-    });
-    flights.set(key, entry);
-    ctx?.waitUntil(entry.result.catch(() => {}));
-  }
+// A timeout is not proof of success. Any retry goes through D1 again.
+async function bounded(work, ctx, deadline) {
+  const result = work.catch(unavailable);
+  ctx?.waitUntil(result);
   let timer;
   try {
-    const result = await Promise.race([
-      entry.result,
+    return await Promise.race([
+      result,
       new Promise(resolve => {
         timer = setTimeout(() => resolve(timeout()), Math.max(1, deadline - Date.now()));
       }),
     ]);
-    return joined && result.ok ? { ok: true, deduplicated: true } : result;
   } finally { clearTimeout(timer); }
 }
 
-function retrySeconds(headers) {
-  const retry = headers.get("Retry-After");
-  const wait = Number(retry) || (Date.parse(retry) - Date.now()) / 1000 || 0;
-  const reset = headers.get("X-RateLimit-Remaining") === "0"
-    ? Number(headers.get("X-RateLimit-Reset")) - Date.now() / 1000 : 0;
-  return Math.min(3600, Math.ceil(Math.max(0, wait, reset)));
-}
-
-// Consume the body under the same timeout as the headers. No automatic
-// retries for POST: an interrupted response can follow a successful write.
-async function github(env, ms, { text = "", etag = "" } = {}) {
-  if (ms <= 0) return timeout();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    const url = "https://api.github.com/repos/" + REPO + "/issues";
-    const res = await fetch(text ? url : url + "?state=open&per_page=100", {
-      method: text ? "POST" : "GET",
-      signal: controller.signal,
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: "Bearer " + env.GH_TOKEN,
-        "User-Agent": "lucky-2027-blessing",
-        "Content-Type": "application/json",
-        ...(etag ? { "If-None-Match": etag } : {}),
-      },
-      body: text ? JSON.stringify({ title: "[祝福] " + text }) : undefined,
-    });
-    if (!text && res.status === 200) {
-      const rows = await res.json();
-      if (!Array.isArray(rows) || rows.some(row => typeof row?.title !== "string")) {
-        return failure(502, "invalid_feed");
-      }
-      const seen = new Set(), items = [];
-      for (const row of rows) {
-        const value = issueText(row);
-        const key = wishKey(value);
-        if (!moderateBlessing(value).ok || seen.has(key)) continue;
-        seen.add(key);
-        items.push(value);
-      }
-      return { items, etag: res.headers.get("ETag") };
-    }
-    res.body?.cancel().catch(() => {});
-    if (!text && res.status === 304 && etag) return { unchanged: true };
-    if (text && res.status === 201) return { ok: true };
-    const wait = retrySeconds(res.headers);
-    if (res.status === 401 || res.status === 403 || res.status === 429 || (res.status >= 500 && wait)) {
-      return failure(503, "upstream_busy", wait || 60);
-    }
-    return failure(502, "upstream_error");
-  } catch (error) {
-    if (controller.signal.aborted) return timeout();
-    return failure(502, error instanceof SyntaxError ? "invalid_feed" : "upstream_error");
-  } finally { clearTimeout(timer); }
-}
-
-async function checkCooldown(req) {
-  const until = await readCache(cacheKey(req, "cooldown"));
-  const wait = Math.ceil((until - Date.now()) / 1000);
-  return wait > 0 ? failure(503, "upstream_busy", wait) : null;
-}
-
-async function rememberCooldown(req, result) {
-  if (result.status === 503) {
-    await store(cacheKey(req, "cooldown"), Date.now() + result.retryAfter * 1000, result.retryAfter);
-  }
-}
-
-async function snapshot(req) {
-  const [data, changed] = await Promise.all([
-    readCache(cacheKey(req, "feed")), readCache(cacheKey(req, "changed")),
-  ]);
-  if (!Array.isArray(data?.items) || !data.items.every(s => typeof s === "string")) return null;
-  const age = Date.now() - data.at;
-  if (!(age >= 0 && age < STALE_LIMIT_SEC * 1000)) return null;
-  const fresh = age < (data.provisional ? 2000 : FRESH_SEC * 1000)
-    && (!changed || data.at > (changed.at ?? changed));
-  return { ...data, fresh };
-}
-
-async function refresh(req, env, previous, version, deadline) {
-  const paused = await checkCooldown(req);
-  if (paused) return paused;
+// Coalesce reads only. Each caller gets a new Response and its own CORS headers.
+let revision = 0;
+let reading;
+async function refresh(req, db, version) {
   const at = Date.now();
-  const etag = previous?.etag;
-  let result = await github(env, Math.min(2500, deadline - at), { etag });
-  if (result.error && result.status !== 503 && deadline - Date.now() > 700) {
-    await delay(150 + Math.random() * 150);
-    result = await github(env, deadline - Date.now() - 150, { etag });
+  const { results } = await db.prepare(
+    "SELECT text FROM blessings ORDER BY created_at DESC, id DESC LIMIT 100"
+  ).all();
+  const seen = new Set(), items = [];
+  for (const row of results) {
+    const text = cleanText(row.text);
+    const key = wishKey(text);
+    if (seen.has(key) || !fits(text) || !moderateBlessing(text).ok) continue;
+    seen.add(key);
+    items.push(text);
   }
-  if (result.error) {
-    await rememberCooldown(req, result);
-    // Briefly dampen a burst of readers during an outage. Writes stay independent.
-    if (result.status !== 503) await store(cacheKey(req, "read-failed"), 1, 5);
-    return result;
-  }
-  let data = result.unchanged
-    ? { at, items: previous.items, etag }
-    : { at, items: result.items, etag: result.etag };
-  // The GitHub list can lag a successful creation. Bridge that short gap
-  // only for a confirmed write, then read through again without an old ETag.
-  const changed = await readCache(cacheKey(req, "changed"));
-  if (changed?.text && Date.now() - changed.at < 8000 &&
-      !data.items.some(s => wishKey(s) === wishKey(changed.text))) {
-    data = { at, items: [changed.text, ...data.items].slice(0, 100), etag: null, provisional: true };
-  }
-  // A GET started before a successful POST must not repopulate a fresh feed.
-  // The edge's changed timestamp also covers overlapping isolates.
-  if (version === revision) await store(cacheKey(req, "feed"), data, data.provisional ? 3 : STALE_LIMIT_SEC);
-  return { items: data.items, cache: data.provisional ? "RECENT" : result.unchanged ? "REVALIDATED" : "MISS" };
+  if (version === revision) await store(cacheKey(req, "feed"), { at, items }, STALE_LIMIT_SEC);
+  return { items, cache: "MISS" };
 }
 
 async function getFeed(req, env, ctx, deadline) {
   const version = revision;
-  const previous = await snapshot(req);
-  if (previous?.fresh && version === revision) return { items: previous.items, cache: "HIT" };
-  const result = await readCache(cacheKey(req, "read-failed"))
-    ? failure(503, "upstream_busy", 5)
-    : await coalesce("feed:" + version, ctx, deadline,
-        () => refresh(req, env, previous, version, deadline));
-  if (result.error && previous && Date.now() - previous.at < STALE_LIMIT_SEC * 1000) {
-    return { items: previous.items, cache: "STALE" };
-  }
-  return result;
-}
-
-// Serialize the cache check for overlapping posts from the same address.
-// Only retain this key in memory until the cache operation completes.
-const checking = new Set();
-async function rateLimited(req) {
-  const ip = req.headers.get("CF-Connecting-IP");
-  if (!ip) return false;
-  const key = cacheKey(req, "rate/" + encodeURIComponent(ip));
-  if (checking.has(ip)) return true;
-  checking.add(ip);
-  try {
-    if (await readCache(key)) return true;
-    await store(key, 1, RATE_LIMIT_SEC);
-    return false;
-  } finally { checking.delete(ip); }
-}
-
-async function publish(req, env, key, text, deadline) {
-  const marker = cacheKey(req, "wish/" + encodeURIComponent(key));
-  const [state, previous, paused] = await Promise.all([
-    readCache(marker), snapshot(req), checkCooldown(req),
+  const [data, changed] = await Promise.all([
+    readCache(cacheKey(req, "feed")), readCache(cacheKey(req, "changed")),
   ]);
-  const duplicate = { ok: true, deduplicated: true };
-  if (state === "done" || previous?.fresh && previous.items.some(s => wishKey(s) === key)) {
-    return duplicate;
+  const valid = Array.isArray(data?.items) && data.items.every(s => typeof s === "string");
+  const age = valid ? Date.now() - data.at : Infinity;
+  if (version === revision && age >= 0 && age < FRESH_SEC * 1000 && (!changed || data.at > changed)) {
+    return { items: data.items, cache: "HIT" };
   }
-  if (paused) return paused;
-  if (state?.started) {
-    // A previous attempt may have reached GitHub without a response. Never
-    // infer success from an in-progress marker, or retry a write blindly.
-    const remaining = Math.ceil((state.started + 10000 - Date.now()) / 1000);
-    if (remaining > 0) return failure(503, "confirming", remaining);
-    const current = await github(env, Math.min(2200, deadline - Date.now()));
-    if (current.error) {
-      await rememberCooldown(req, current);
-      return current;
-    }
-    const found = current.items.find(s => wishKey(s) === key);
-    if (found) {
-      await confirmWrite(req, marker, found);
-      return duplicate;
-    }
+  // Share plain data only. Do not let an old read replace a newer flight.
+  if (!reading || reading.version !== revision || reading.until <= Date.now()) {
+    const entry = { version: revision, until: deadline, work: null };
+    entry.work = refresh(req, env.DB, revision).finally(() => {
+      if (reading === entry) reading = null;
+    });
+    reading = entry;
   }
-  await store(marker, { started: Date.now() }, DUP_WINDOW_SEC);
-  const result = await github(env, deadline - Date.now() - 200, { text });
-  if (result.ok) await confirmWrite(req, marker, text);
-  else {
-    await rememberCooldown(req, result);
-    // Wait for the previous attempt to settle before the client's next check.
-    result.retryAfter = Math.max(result.retryAfter, 10);
+  const result = await bounded(reading.work, ctx, deadline);
+  if (result.error && valid && Date.now() - data.at < STALE_LIMIT_SEC * 1000) {
+    return { items: data.items, cache: "STALE" };
   }
   return result;
 }
 
-async function confirmWrite(req, marker, text) {
+// Keep short-lived rate keys separate from the public messages. Only old
+// clients without an installation ID share an address-based allowance.
+async function senderBucket(req, clientId) {
+  const identity = clientId ? "browser:" + clientId :
+    "legacy:" + (req.headers.get("CF-Connecting-IP") || "unknown");
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
+}
+
+async function publish(req, db, clientId, text) {
+  const bucket = await senderBucket(req, clientId);
+  const ticket = crypto.randomUUID();
+  const now = Date.now(), key = wishKey(text);
+  // One D1 transaction. Only the request that acquired this slot can insert.
+  // Keep the duplicate check atomic even across edge locations.
+  const [slot, write] = await db.batch([
+    db.prepare(`INSERT INTO sender_limits(bucket, ticket, expires_at) VALUES (?, ?, ?)
+      ON CONFLICT(bucket) DO UPDATE SET ticket = excluded.ticket, expires_at = excluded.expires_at
+      WHERE sender_limits.expires_at <= ?`).bind(bucket, ticket, now + RATE_LIMIT_SEC * 1000, now),
+    db.prepare(`INSERT INTO blessings(text, wish_key, created_at)
+      SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM sender_limits WHERE bucket = ? AND ticket = ?)
+      AND NOT EXISTS (SELECT 1 FROM blessings WHERE wish_key = ? AND created_at >= ?)`)
+      .bind(text, key, now, bucket, ticket, key, now - DUP_WINDOW_SEC * 1000),
+    db.prepare(`DELETE FROM sender_limits WHERE bucket IN
+      (SELECT bucket FROM sender_limits WHERE expires_at <= ? ORDER BY expires_at LIMIT 32)`).bind(now),
+  ]);
+  if (slot.meta.changes === 0) return failure(429, "rate_limited", RATE_LIMIT_SEC);
+  if (slot.meta.changes !== 1) return unavailable();
+  if (write.meta.changes === 0) return { ok: true, deduplicated: true };
+  if (write.meta.changes !== 1) return unavailable();
   revision++;
-  await Promise.all([
-    store(marker, "done", DUP_WINDOW_SEC),
-    store(cacheKey(req, "changed"), { at: Date.now(), text }, FRESH_SEC + 1),
-  ]);
+  await store(cacheKey(req, "changed"), Date.now(), FRESH_SEC + 1);
+  return { ok: true };
 }
 
 async function post(req, env, ctx, deadline) {
@@ -308,9 +187,11 @@ async function post(req, env, ctx, deadline) {
   if (/[\uD800-\uDFFF]/u.test(text)) return failure(400, "invalid_text");
   const mod = moderateBlessing(text);
   if (!mod.ok) return { ...failure(422, "moderated"), reason: mod.reason };
-  if (await rateLimited(req)) return failure(429, "rate_limited", RATE_LIMIT_SEC);
-  const key = wishKey(text);
-  return coalesce("write:" + key, ctx, deadline, () => publish(req, env, key, text, deadline));
+  const { clientId } = body;
+  if (clientId !== undefined && (typeof clientId !== "string" || !/^[0-9a-f]{32}$/.test(clientId))) {
+    return failure(400, "invalid_client");
+  }
+  return bounded(publish(req, env.DB, clientId, text), ctx, deadline);
 }
 
 export default {
@@ -321,7 +202,7 @@ export default {
       if (req.method === "OPTIONS") {
         return respond(req, origin && !isAllowedOrigin(origin) ? 403 : 204, null);
       }
-      if (!env?.GH_TOKEN) return respond(req, 503, { error: "service_unconfigured" });
+      if (!env?.DB) return respond(req, 503, { error: "service_unconfigured" });
       if (req.method !== "GET" && req.method !== "POST") {
         return respond(req, 405, { error: "method_not_allowed" }, { Allow: "GET, POST, OPTIONS" });
       }
