@@ -30,8 +30,8 @@ window.luckyArt=(()=>{
     return lines.filter(Boolean);
   }
 
-  function render({sprites,frames,clouds,drawInvite,group,wish}){
-    const W=group?1620:1080,H=group?1080:1440;
+  function render({sprites,frames,clouds,drawInvite,wish}){
+    const W=1080,H=1440;
     const cv=document.createElement('canvas');
     cv.width=W;cv.height=H;
     const c=cv.getContext('2d'),mid=W/2;
@@ -93,7 +93,7 @@ window.luckyArt=(()=>{
       aura(x,y,r*.11,'#fff1b1');
       c.restore();
     }
-    const horizon=group?1020:907;
+    const horizon=907;
     c.fillStyle=gradient(0,horizon,'#0c1243','#262273','#8058c8','#f495af','#241649');
     c.fillRect(0,0,W,H);
     aura(mid,500,480,'#ffbb8d8a');
@@ -102,22 +102,16 @@ window.luckyArt=(()=>{
       if(i%8===0)gleam(x,y,r*3.8,'#ffeeac');
       else{c.fillStyle='#fff6d3ac';c.beginPath();c.arc(x,y,r*.65,0,tau);c.fill()}
     }
-    shell(W*.095,178,group?292:211,'#ff6f91','#ffbe56');
-    shell(W*.89,142,group?240:190,'#79ddff','#ff9bc7');
-    shell(W*.76,group?355:335,group?185:121,'#ff9180','#ffce70');
-    shell(W*.244,group?322:352,group?159:106,'#ffaac5','#4bdbc4');
-    if(group){
-      shell(22,489,162,'#ff927c','#ff6ba1');
-      shell(W-16,464,208,'#ef9671','#ffad56');
-    }
+    shell(W*.095,178,211,'#ff6f91','#ffbe56');
+    shell(W*.89,142,190,'#79ddff','#ff9bc7');
+    shell(W*.76,335,121,'#ff9180','#ffce70');
+    shell(W*.244,352,106,'#ffaac5','#4bdbc4');
     if(clouds?.complete&&clouds.naturalWidth){
-      const top=group?230:286;
-      c.drawImage(clouds,0,top,W,H-top+(group?140:0));
+      const top=286;
+      c.drawImage(clouds,0,top,W,H-top);
     }
-    if(!group){
-      c.fillStyle=gradient(662,530,'#261b5500','#342868a1','#241953','#181849');
-      c.fillRect(0,662,W,565);
-    }
+    c.fillStyle=gradient(662,530,'#261b5500','#342868a1','#241953','#181849');
+    c.fillRect(0,662,W,565);
     // Two layers of type share the highlights and warm gold of the toy.
     function title(text,y,size){
       c.save();
@@ -130,12 +124,12 @@ window.luckyArt=(()=>{
       c.fillText(text,mid,y);
       c.restore();
     }
-    title('2027',group?115:122,group?172:158);
-    title('新年快乐',group?242:236,group?84:76);
+    title('2027',122,158);
+    title('新年快乐',236,76);
     for(const direction of [-1,1]){
-      const x=mid+direction*(group?249:202);
-      gleam(x,group?242:236,20,'#fff59f');
-      gleam(x+direction*24,group?224:218,9,'#fffde6');
+      const x=mid+direction*202;
+      gleam(x,236,20,'#fff59f');
+      gleam(x+direction*24,218,9,'#fffde6');
     }
 
     function pose(id,x,y,size,angle){
@@ -146,54 +140,76 @@ window.luckyArt=(()=>{
       c.drawImage(sprites,sx,sy,side,side,-size/2,-size/2,size,size);
       c.restore();
     }
-    if(group){
-      pose(3,363,515,432,-.16);
-      pose(0,810,488,404,.02);
-      pose(2,1258,511,432,.14);
-      pose(4,380,815,411,-.06);
-      pose(1,1208,794,428,.06);
-      pose(5,812,777,499,0);
-      drawInvite(c,W-180,H-180,4);
-    }else{
-      pose(3,245,477,318,-.15);
-      pose(0,540,448,302,0);
-      pose(2,843,474,325,.14);
-      pose(4,241,720,330,-.06);
-      pose(1,831,709,364,.08);
-      pose(5,537,696,389,0);
-      for(const direction of [-1,1]){
-        gleam(mid+direction*354,910,10,'#ffcf73');
-        gleam(mid+direction*307,925,18,'#fff1ae');
-      }
-      c.textAlign='center';
-      let lines=['新岁有好梦，','醒来有好消息。'],size=61;
-      if(wish){
-        for(;size>=31;size-=2){
-          c.font='700 '+size+'px '+body;
-          lines=linesFor(c,wish,900);
-          if(size===31||(lines.length*size*1.38<=230&&
-             lines.every(line=>c.measureText(line).width<=920)))break;
-        }
-      }
-      c.save();
-      c.font='700 '+size+'px '+body;
-      c.fillStyle='#fff4c9';c.shadowColor='#100b42';c.shadowBlur=8;
-      lines.forEach((line,i)=>c.fillText(line,mid,1040+(i-(lines.length-1)/2)*size*1.38,920));
-      c.restore();
-      // Scalloped ticket edge, with a white quiet zone around the invitation.
-      c.fillStyle='#fff2cc';
-      c.fillRect(0,1210,W,H-1210);
-      for(let x=0;x<=W;x+=36){
-        c.beginPath();c.arc(x,1210,18,0,tau);c.fill();
-      }
-      c.fillStyle='#7c2932';c.textAlign='left';
-      c.font='400 55px '+face;
-      c.fillText('六只好运咩，集齐啦！',73,1290);
-      c.fillStyle='#894435';c.font='600 34px '+body;
-      c.fillText('扫码来扭蛋，一起放烟花',74,1360);
-      drawInvite(c,828,1230,5);
+    pose(3,245,477,318,-.15);
+    pose(0,540,448,302,0);
+    pose(2,843,474,325,.14);
+    pose(4,241,720,330,-.06);
+    pose(1,831,709,364,.08);
+    pose(5,537,696,389,0);
+    for(const direction of [-1,1]){
+      gleam(mid+direction*354,910,10,'#ffcf73');
+      gleam(mid+direction*307,925,18,'#fff1ae');
     }
+    c.textAlign='center';
+    let lines=['新岁有好梦，','醒来有好消息。'],size=61;
+    if(wish){
+      for(;size>=31;size-=2){
+        c.font='700 '+size+'px '+body;
+        lines=linesFor(c,wish,900);
+        if(size===31||(lines.length*size*1.38<=230&&
+           lines.every(line=>c.measureText(line).width<=920)))break;
+      }
+    }
+    c.save();
+    c.font='700 '+size+'px '+body;
+    c.fillStyle='#fff4c9';c.shadowColor='#100b42';c.shadowBlur=8;
+    lines.forEach((line,i)=>c.fillText(line,mid,1040+(i-(lines.length-1)/2)*size*1.38,920));
+    c.restore();
+    // Scalloped ticket edge, with a white quiet zone around the invitation.
+    c.fillStyle='#fff2cc';
+    c.fillRect(0,1210,W,H-1210);
+    for(let x=0;x<=W;x+=36){
+      c.beginPath();c.arc(x,1210,18,0,tau);c.fill();
+    }
+    c.fillStyle='#7c2932';c.textAlign='left';
+    c.font='400 55px '+face;
+    c.fillText('六只好运咩，集齐啦！',73,1290);
+    c.fillStyle='#894435';c.font='600 34px '+body;
+    c.fillText('扫码来扭蛋，一起放烟花',74,1360);
+    drawInvite(c,828,1230,5);
     return cv;
   }
-  return {render};
+
+  // Load the shared illustration only when the visitor asks for the photo.
+  // A failed request must not prevent a later tap from trying again.
+  let reunionImage;
+  function loadReunion(){
+    if(!reunionImage){
+      reunionImage=new Promise((resolve,reject)=>{
+        const img=new Image();
+        const timer=setTimeout(()=>finish(false),10000);
+        function finish(ok){
+          clearTimeout(timer);
+          img.onload=img.onerror=null;
+          if(ok)resolve(img);
+          else reject(new Error('Group photo unavailable'));
+        }
+        img.onload=()=>finish(true);
+        img.onerror=()=>finish(false);
+        img.src='./assets/reunion.webp';
+      }).catch(err=>{reunionImage=null;throw err});
+    }
+    return reunionImage;
+  }
+  async function reunion(drawInvite){
+    const img=await loadReunion();
+    const cv=document.createElement('canvas');
+    cv.width=1620;cv.height=1080;
+    const c=cv.getContext('2d');
+    c.imageSmoothingQuality='high';
+    c.drawImage(img,0,0,cv.width,cv.height);
+    drawInvite(c,cv.width-180,cv.height-180,4);
+    return cv;
+  }
+  return {render,reunion};
 })();

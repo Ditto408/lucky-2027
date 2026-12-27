@@ -289,13 +289,13 @@
     const audio=script('./sound.js?v=59','gameSound').catch(()=>null);
     // Only fetch the group portrait renderer when someone opens a keepsake.
     let art;
-    const getArt=()=>art||(art=script('./keepsake.js?v=72','luckyArt').catch(err=>{art=null;throw err}));
+    const getArt=()=>art||(art=script('./keepsake.js?v=73','luckyArt').catch(err=>{art=null;throw err}));
     Promise.all([
       picture(new Image()),picture(document.querySelector('.toy')),picture(document.querySelector('.logo')),
       resource('./style.css?v=72','link',el=>!!el.sheet),
       script('./capsules.js?v=67','toyEngine'),script('./festival.js?v=68','festivalActs'),
       script('./wish-pool.js?v=70','createWishPool'),script('./sky.js?v=71','fireworkSky'),
-      script('./worker/moderation.js?v=70','blessingPolicy'),script('./app.js?v=72','startLuckyGame')
+      script('./worker/moderation.js?v=70','blessingPolicy'),script('./app.js?v=73','startLuckyGame')
     ]).then(([sprites])=>{
       document.documentElement.style.setProperty('--cats','url("'+sprites.src+'")');
       document.documentElement.classList.add('ready');

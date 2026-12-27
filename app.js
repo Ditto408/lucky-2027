@@ -665,12 +665,21 @@ function startLuckyGame(spriteImg,getArt,audio){
       $('poster-close').focus({preventScroll:true});
     }
   }
-  function renderPrint(group){
-    const cv=art.render({sprites:spriteImg,frames,clouds:nightClouds,drawInvite,group,
-      wish:includeBox.checked?personalLine:''});
+  const groupButton=$('print-group');
+  function showPrint(cv,group){
     preview(cv.toDataURL('image/png'),group?'2027 六羊合照':'2027 新年纪念卡',group);
     $('print-wish').setAttribute('aria-pressed',String(!group));
-    $('print-group').setAttribute('aria-pressed',String(group));
+    groupButton.setAttribute('aria-pressed',String(group));
+  }
+  function showCard(){
+    // Switching back to the card cancels any pending photo preview.
+    if(groupButton.hasAttribute('aria-busy')){
+      printVersion++;
+      groupButton.removeAttribute('aria-busy');
+      groupButton.textContent='六羊合照';
+    }
+    showPrint(art.render({sprites:spriteImg,frames,clouds:nightClouds,drawInvite,
+      wish:includeBox.checked?personalLine:''}),false);
   }
   photo.onclick=async()=>{
     if(party.hidden||!blessForm.hidden||sky.showBeat()!==null||!posterModal.hidden)return;
@@ -688,7 +697,7 @@ function startLuckyGame(spriteImg,getArt,audio){
         personalLine=lastSubmit.text;
         include.hidden=posterModal.classList.contains('group');
       };
-      renderPrint(false);
+      showCard();
     }catch{
       if(version===printVersion)flash('纪念卡没准备好，请再试一次');
     }finally{
@@ -696,9 +705,25 @@ function startLuckyGame(spriteImg,getArt,audio){
       photo.querySelector('span').textContent='纪念卡';
     }
   };
-  $('print-wish').onclick=()=>renderPrint(false);
-  $('print-group').onclick=()=>renderPrint(true);
-  includeBox.onchange=()=>renderPrint(false);
+  $('print-wish').onclick=showCard;
+  includeBox.onchange=showCard;
+  groupButton.onclick=async()=>{
+    if(groupButton.hasAttribute('aria-busy')||posterModal.classList.contains('group'))return;
+    const version=++printVersion;
+    groupButton.setAttribute('aria-busy','true');
+    groupButton.textContent='加载中…';
+    try{
+      const cv=await art.reunion(drawInvite);
+      if(version===printVersion)showPrint(cv,true);
+    }catch{
+      if(version===printVersion)flash('合照没加载好，请再试一次');
+    }finally{
+      if(version===printVersion){
+        groupButton.removeAttribute('aria-busy');
+        groupButton.textContent='六羊合照';
+      }
+    }
+  };
 
   async function saveCardImage(){
     if(currentId===null||!saveBtn)return;
