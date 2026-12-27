@@ -34,20 +34,23 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     shell(49,.5,.33,1.17,6);
     pair(50.5,.14,.38,.93,5,5);
     pair(52,.19,.25,.83,0,0,1);
-    // Leave a clear beat for the stars to meet, then open the canopy
-    // above the words. The side banks still fire on the closing accents.
-    shell(56,.5,.16,.92,6,2,0);
-    pair(56.5,.23,.15,.86,1,4,1);
-    pair(57.2,.10,.39,.76,2,2,0);
-    pair(58.5,.075,.16,.86,4,1,0);
-    pair(59.5,.17,.28,.90,0,0,2);
-    shell(60,.5,.18,1.19,6,3,1.45);
-    pair(60.5,.26,.09,.78,2,4,1);
-    pair(61,.115,.19,1.06,5,5,0);
-    pair(62,.19,.34,1.02,0,0,1,1.4);
-    pair(62.5,.065,.48,.81,2,4,0,1.4);
-    shell(63,.5,.29,1.48,6,2,1.75);
-    shell(63,.5,.29,.92,5,3,1.75);
+    // Let the star form, then fan out from the centre in half-beats.
+    shell(56,.5,.19,1.03,6,2,0);
+    pair(56.5,.25,.21,.98,1,4,1);
+    pair(57,.14,.46,.93,2,2,0);
+    pair(57.5,.06,.57,.76,5,5);
+    pair(58,.23,.18,1.02,4,1,0);
+    pair(59,.09,.42,.88,3,3,1);
+    // Three gold crowns on the downbeat, with colour between their
+    // falling trails. The last volley continues as the sheep land.
+    pair(60,.205,.22,1.2,0,0,0,1.45);
+    shell(60,.5,.17,1.3,6,3,1.45);
+    pair(60.5,.31,.19,.85,2,4,1);
+    pair(61,.085,.47,.95,5,5,0);
+    pair(62,.2,.23,1.17,0,0,1,1.4);
+    pair(63,.09,.45,.94,2,4,0,1.4);
+    shell(63,.5,.34,1.5,6,2,1.75);
+    shell(63,.5,.34,.98,5,3,1.75);
   }
 
   function layout(w,area,anchors,small){
@@ -571,9 +574,11 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       if(age<0||age>6)continue;
       const big=at===60;
       const fade=unit((6-age)*.64);
-      const R=Math.min(width*(big ? .53:.4),H*(big ? .83:.61));
-      const y=field.y+H*(big ? .20:.16);
+      const R=Math.min(width*(big ? .56:.45),H*(big ? .91:.66));
+      const y=field.y+H*(big ? .35:.27);
       const count=short?44:lean?72:compact?102:164;
+      const floretStep=big&&!lean?5:7;
+      const span=Math.min(age,.53+age*(big ? .46:.32));
       light(cx,y,Math.min(R,width*.5),big?'#ff7d42':'#ff4d86',.8*unit(1-age));
       for(let i=0;i<count;i++){
         const a=tau*(i+.16*Math.cos(i*22))/count;
@@ -583,7 +588,6 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
         const phase=i*4.21;
         const fall=H*(.014+.008*Math.sin(i*18.7));
         const tint=i%4===0?(big?'#fff1c0':'#ba99ff'):big?'#ffb048':'#ff7c64';
-        const span=Math.min(age,.53+age*.32);
         const parts=lean?5:9;
         c.strokeStyle=tint;
         c.lineWidth=weight*(.71+.21*Math.sin(phase));
@@ -599,9 +603,9 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
             const jewel=i%4===0?mint:i%4===1?pink:i%4===2?'#88afff':gold;
             spark(x,py,weight*1.75,age>1.15?jewel:tint,flicker*fade,i%11===0);
             // Secondary stars break off and open into small coloured florets.
-            const dt=age-1.11-.36*Math.cos(phase);
-            if(i%7===0&&dt>0&&dt<1.9){
-              const size=radius*.27*(1-Math.exp(-dt*2.8));
+            const dt=age-(big?1.52:1.11)-.36*Math.cos(phase);
+            if(i%floretStep===0&&dt>0&&dt<1.9){
+              const size=radius*(big ? .32:.27)*(1-Math.exp(-dt*2.8));
               for(let k=0;k<12;k++){
                 const ang=k*tau/12+phase;
                 spark(x+size*Math.cos(ang),py+size*Math.sin(ang)+dt*dt*5,
@@ -728,12 +732,16 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   function dedication(b,lean){
     if(b<52)return;
     const {font,baseline,starY}=portrait;
-    const frame=ease((b-52)/2.65)*ease((64-b)/1.24);
+    const fade=ease((63.52-b)/.92);
+    const frame=ease((b-52)/2.65)*fade;
     c.save();
-    // One pool of blue behind the title and the star. Keep the outer
-    // bursts at their original brightness and let the middle fall back.
-    shade(cx,baseline,width*.55,field.height*.61,frame*.84);
-    shade(cx,starY,font*2.9,font*2.33,frame*.49);
+    // Local contrast follows the six letters, leaving the willow
+    // trails bright above the star and below the words.
+    const ink=frame*ease((b-55.7)/1.1);
+    for(const offset of [-2.25,0,2.25]){
+      shade(cx+offset*font,baseline,2.4*font,1.29*font,ink*.86);
+    }
+    if(!short)shade(cx,starY,font*1.43,font*1.35,frame*.66);
     cloudLight(b,lean);
     c.restore();
     if(b<55.57||b>=63.52){
@@ -750,7 +758,6 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       party.append(finalWish);
     }
     const step=font*1.14;
-    const fade=ease((63.52-b)/.92);
     finalWish.style.fontSize=font+'px';
     finalWish.style.left=cx+'px';
     finalWish.style.top=baseline+'px';
