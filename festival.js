@@ -9,6 +9,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   const hint=party.querySelector('.party-sub span'),original=hint.textContent;
   let width,field,origins,compact,short,cx,cy,radius,weight,centerShade,skyGlow;
   let greeting,actor,actorSpan,lead=-1,finalWish,portrait;
+  let lettersSettled=false;
   const bank=party.querySelector('.bank'),dancers=[];
   const solos=[];
 
@@ -68,6 +69,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     skyGlow.addColorStop(.72,'#003b5b');
     skyGlow.addColorStop(1,'#091f4700');
     portrait=compose();
+    if(finalWish)placeTitle();
     const wide=w>area.height*1.5;
     for(const [i,{solo,echo,echo2,echo3}] of solos.entries()){
       const side=i%2?1:-1;
@@ -385,9 +387,11 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
 
   function light(x,y,r,tint,alpha){
     c.globalAlpha=unit(alpha);
+    if(alpha<=0)return;
     c.drawImage(glow(tint),x-r,y-r,2*r,2*r);
   }
   function spark(x,y,r,tint,alpha,star=false){
+    if(alpha<=0)return;
     light(x,y,r*6,tint,alpha);
     c.fillStyle=white;
     c.fillRect(x-r*.54,y-r*.54,r*1.08,r*1.08);
@@ -564,11 +568,28 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       c.restore();
     }
   }
+  // Ray directions and shimmer phases don't change with the age of a shell.
+  // Keep normalised coordinates so these tables also survive rotation.
+  const raySets=new Map();
+  function canopyRays(count){
+    if(raySets.has(count))return raySets.get(count);
+    const rays=Array.from({length:count},(_,i)=>{
+      const a=tau*(i+.16*Math.cos(i*22))/count;
+      const speed=.73+.24*Math.sin(i*78.63),phase=i*4.21;
+      return {x:Math.cos(a)*speed,y:Math.sin(a)*speed,phase,
+        fall:.014+.008*Math.sin(i*18.7),width:.71+.21*Math.sin(phase),
+        delay:.36*Math.cos(phase),jewel:[mint,pink,'#88afff',gold][i%4]};
+    });
+    raySets.set(count,rays);
+    return rays;
+  }
+  // Every ray in a wave samples the same ten instants (six in light mode).
+  const times=new Float64Array(10),distances=new Float64Array(10);
   // A closing canopy. Six coloured fuses blossom into two waves of
   // incandescent trails. The older wave rains down as the next opens.
   function canopy(b,lean){
     const H=field.height;
-    if(b<54)return;
+    if(b<56)return;
     for(const at of [56,60]){
       const age=b-at;
       if(age<0||age>6)continue;
@@ -578,32 +599,31 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       const y=field.y+H*(big ? .35:.27);
       const count=short?44:lean?72:compact?102:164;
       const floretStep=big&&!lean?5:7;
+      const rays=canopyRays(count),parts=lean?5:9;
       const span=Math.min(age,.53+age*(big ? .46:.32));
+      for(let j=0;j<=parts;j++){
+        times[j]=age-span*j/parts;
+        distances[j]=1-Math.exp(-times[j]*1.42);
+      }
       light(cx,y,Math.min(R,width*.5),big?'#ff7d42':'#ff4d86',.8*unit(1-age));
       for(let i=0;i<count;i++){
-        const a=tau*(i+.16*Math.cos(i*22))/count;
-        const speed=.73+.24*Math.sin(i*78.63);
-        const dx=R*Math.cos(a)*speed;
-        const dy=Math.min(R,H*.43)*Math.sin(a)*speed;
-        const phase=i*4.21;
-        const fall=H*(.014+.008*Math.sin(i*18.7));
+        const ray=rays[i],phase=ray.phase;
+        const dx=R*ray.x,dy=Math.min(R,H*.43)*ray.y,fall=H*ray.fall;
         const tint=i%4===0?(big?'#fff1c0':'#ba99ff'):big?'#ffb048':'#ff7c64';
-        const parts=lean?5:9;
         c.strokeStyle=tint;
-        c.lineWidth=weight*(.71+.21*Math.sin(phase));
+        c.lineWidth=weight*ray.width;
         c.beginPath();
         for(let j=0;j<=parts;j++){
-          const t=age-span*j/parts;
-          const distance=1-Math.exp(-t*1.42);
+          const t=times[j],distance=distances[j];
           const x=cx+dx*distance+Math.sin(phase+t*2)*t*t*weight*.41;
           const py=y+dy*distance+fall*t*t;
           c.lineTo(x,py);
           if(j===0){
             const flicker=.66+.34*Math.sin(phase+b*14);
-            const jewel=i%4===0?mint:i%4===1?pink:i%4===2?'#88afff':gold;
+            const jewel=ray.jewel;
             spark(x,py,weight*1.75,age>1.15?jewel:tint,flicker*fade,i%11===0);
             // Secondary stars break off and open into small coloured florets.
-            const dt=age-(big?1.52:1.11)-.36*Math.cos(phase);
+            const dt=age-(big?1.52:1.11)-ray.delay;
             if(i%floretStep===0&&dt>0&&dt<1.9){
               const size=radius*(big ? .32:.27)*(1-Math.exp(-dt*2.8));
               for(let k=0;k<12;k++){
@@ -612,9 +632,9 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
                   1.23*weight,jewel,fade*unit((1.9-dt)*1.2),k===0);
               }
             }
-          }else if(j%2){
+          }else if(j%2&&j<parts){
             c.globalAlpha=fade*(1-j/parts)*(.5+.5*Math.cos(j*34+phase+t*23));
-            c.fillStyle=white;c.fillRect(x+Math.sin(phase+j)*2,py,weight*1.4,weight*1.8);
+            c.fillRect(x+Math.sin(phase+j)*2,py,weight*1.4,weight*1.8);
           }
         }
         c.globalAlpha=fade*(.45+.19*Math.cos(phase+age*3))*unit(1.64-age*.23);
@@ -729,6 +749,11 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     c.restore();
   }
 
+  function placeTitle(){
+    finalWish.style.fontSize=portrait.font+'px';
+    finalWish.style.left=cx+'px';
+    finalWish.style.top=portrait.baseline+'px';
+  }
   function dedication(b,lean){
     if(b<52)return;
     const {font,baseline,starY}=portrait;
@@ -756,21 +781,26 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
         letter.textContent=ch;finalWish.append(letter);
       }
       party.append(finalWish);
+      placeTitle();
+      lettersSettled=false;
     }
     const step=font*1.14;
-    finalWish.style.fontSize=font+'px';
-    finalWish.style.left=cx+'px';
-    finalWish.style.top=baseline+'px';
-    finalWish.style.opacity=ease((b-56.24)/.76)*fade;
+    // During the loudest bars the text is stationary. Keep the fireworks
+    // moving without rewriting six identical CSS transforms every frame.
+    const settled=b>=57.58&&fade===1;
+    const update=!settled||!lettersSettled;
+    if(update)finalWish.style.opacity=ease((b-56.24)/.76)*fade;
+    lettersSettled=settled;
     c.save();c.globalCompositeOperation='lighter';
     for(let i=0;i<6;i++){
-      const letter=finalWish.children[i];
       const offset=i-2.5;
       const age=b-55.95-Math.abs(offset)*.24;
-      const arrive=ease((age-.2)/.83);
       const x=cx+offset*step;
-      letter.style.opacity=arrive;
-      letter.style.transform='translate('+(-offset*(1-arrive)*.19)+'em,'+((1-arrive)*.22-(1-fade)*.24)+'em) scale('+(.77+.23*arrive)+')';
+      if(update){
+        const letter=finalWish.children[i],arrive=ease((age-.2)/.83);
+        letter.style.opacity=arrive;
+        letter.style.transform='translate('+(-offset*(1-arrive)*.19)+'em,'+((1-arrive)*.22-(1-fade)*.24)+'em) scale('+(.77+.23*arrive)+')';
+      }
       if(age<=0)continue;
       const tone=lights[i];
       // Light breaks from the shared star and settles on each letter.
@@ -793,7 +823,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       }
     }
     const sweep=unit((b-57.34)/3.1),length=step*3.46;
-    for(let j=0;j<=96;j++){
+    for(let j=0;sweep<1&&j<=96;j++){
       const p=sweep-j/130;
       if(p<0)break;
       const y=baseline+font*(.52+.22*Math.sin(p*Math.PI));

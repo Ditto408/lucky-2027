@@ -22,7 +22,7 @@ function fireworkSky(canvas,field,sound){
   ];
   const lights=['#fff2ad','#eee0ff','#b6fffa','#d0ffd9','#ffd4e8','#ffe1ab'];
   let active=false,w=0,h=0,small=false,portrait=false,horizon=0,scale=1;
-  let time=0,last=0,nextLaunch=0,sequence=0,nextWish=0,turn=0;
+  let time=0,last=0,lastStamp=0,nextLaunch=0,sequence=0,nextWish=0,turn=0;
   let area,lastText='';
   const wishes=[],rain=[];
   let pool=[],personal=[],cursor=0,untilReplay=8;
@@ -31,18 +31,35 @@ function fireworkSky(canvas,field,sound){
   const rockets=[],blooms=[],stars=[],meteors=[];
   const textures=new Map();
 
-  // Pre-render each luminous point once instead of blurring every particle.
-  function glow(color){
-    if(textures.has(color))return textures.get(color);
-    const stamp=document.createElement('canvas');
-    stamp.width=stamp.height=64;
-    const pen=stamp.getContext('2d'),halo=pen.createRadialGradient(32,32,0,32,32,32);
+  // A finished bitmap can be sampled by thousands of particles without
+  // asking a second canvas to flush its drawing commands for each spark.
+  let stampPen;
+  function paintStamp(pen,color){
+    const halo=pen.createRadialGradient(32,32,0,32,32,32);
     halo.addColorStop(0,'#fffbe9');
     halo.addColorStop(.085,color);
     halo.addColorStop(.26,color+'78');
     halo.addColorStop(.56,color+'29');
     halo.addColorStop(1,color+'00');
     pen.fillStyle=halo;pen.fillRect(0,0,64,64);
+  }
+  function glow(color){
+    let stamp=textures.get(color);
+    if(stamp)return stamp;
+    if(stampPen!==null&&typeof OffscreenCanvas==='function'){
+      try{
+        if(!stampPen)stampPen=new OffscreenCanvas(64,64).getContext('2d');
+        if(stampPen){
+          paintStamp(stampPen,color);
+          stamp=stampPen.canvas.transferToImageBitmap();
+        }
+      }catch{stampPen=null}
+    }
+    if(!stamp){
+      stamp=document.createElement('canvas');
+      stamp.width=stamp.height=64;
+      paintStamp(stamp.getContext('2d'),color);
+    }
     textures.set(color,stamp);
     return stamp;
   }
@@ -295,9 +312,9 @@ function fireworkSky(canvas,field,sound){
   }
   function ambient(){
     c.save();
+    c.fillStyle=ivory;
     for(const s of stars){
       c.globalAlpha=.5+.4*Math.sin(time*1.65+s.t);
-      c.fillStyle=ivory;
       c.fillRect(s.x,s.y,s.r,s.r);
       if(s.r>1.45){
         c.drawImage(glow(gold),s.x-6,s.y-6,12,12);
@@ -327,12 +344,20 @@ function fireworkSky(canvas,field,sound){
   function burst(x,y,r,id,age=0,withWish=false){
     const {type,colors}=shows[id];
     const arms=[];
+    const long=type==='willow'||type==='brocade'||type==='bouquet';
     const count=(lightLoad?30:small?42:72)+(type==='brocade'?16:0);
     const rotation=rand(0,tau);
     const life=type==='willow'?2.48:type==='brocade'?2.12:1.85;
     function arm(a,len,color,thickness=1,delay=0){
-      arms.push({dx:Math.cos(a)*len,dy:Math.sin(a)*len,color,thickness,delay,
-        fall:rand(.8,1.25),life:life*rand(.76,1.08),phase:rand(0,tau)});
+      const fall=rand(.8,1.25),duration=life*rand(.76,1.08),phase=rand(0,tau);
+      // Branches don't shed a tail. For the other long trails keep the
+      // five fixed lateral offsets with the arm instead of resampling them.
+      const scatter=long&&!delay?[
+        Math.cos(phase),Math.cos(76+phase),Math.cos(152+phase),
+        Math.cos(228+phase),Math.cos(304+phase)
+      ]:null;
+      arms.push({dx:Math.cos(a)*len,dy:Math.sin(a)*len,color,stamp:glow(color),thickness,delay,
+        fall,life:duration,phase,scatter,glitter:.5+.28*Math.sin(phase)});
     }
     if(type==='heart'){
       for(let i=0;i<count;i++){
@@ -389,11 +414,11 @@ function fireworkSky(canvas,field,sound){
       const stale=blooms.findIndex(b=>!b.withWish);
       blooms.splice(Math.max(0,stale),1);
     }
-    blooms.push({x,y,r,type,withWish,arms,born:time-age,life:life*1.1,glint:glow(colors[0])});
+    blooms.push({x,y,r,type,long,withWish,arms,born:time-age,life:life*1.1,glint:glow(colors[0])});
   }
   function paintBloom(b){
     const age=time-b.born;
-    const willow=b.type==='willow',long=willow||b.type==='brocade'||b.type==='bouquet';
+    const willow=b.type==='willow',long=b.long;
     const drag=long?2.4:3.3,gravity=b.r*(willow ? 0.18 : long ? 0.114 : 0.062);
     const size=clamp(b.r/114,.78,1.65);
     const radius=b.r*(1.6+age*.25);
@@ -403,6 +428,8 @@ function fireworkSky(canvas,field,sound){
     const tail=Math.max(0,age-(long ? 0.48 : 0.27));
     const back=1-Math.exp(-drag*tail);
     const drift=age*age*gravity,behind=tail*tail*gravity;
+    const stroke=b.withWish ? .46 : long ? .72 : .56;
+    c.fillStyle=ivory;
     for(const a of b.arms){
       const t=age-a.delay,p=t/a.life;
       if(t<0||p>=1)continue;
@@ -421,26 +448,33 @@ function fireworkSky(canvas,field,sound){
         x+=a.sx*v;y+=a.sy*v;
         tx+=a.sx*u;ty+=a.sy*u;
       }
-      const fade=unit((1-p)*2.15)*(.86+.14*Math.cos(t*15+a.phase));
       const weight=size*a.thickness;
-      c.strokeStyle=a.color;c.fillStyle=ivory;
+      // The quadratic control point is between the two ends. Cull only
+      // when the entire stroke, halo and drifting fragments miss the canvas.
+      const pad=weight*6.4+1;
+      if((x < -pad&&tx < -pad)||(x>w+pad&&tx>w+pad)||
+         (y < -pad&&ty < -pad)||(y>h+pad&&ty>h+pad))continue;
+      const fade=unit((1-p)*2.15)*(.86+.14*Math.cos(t*15+a.phase));
+      c.strokeStyle=a.color;
       c.lineWidth=Math.max(.55,weight*(1.15-p*.65));
-      c.globalAlpha=fade*(b.withWish ? 0.46 : long ? 0.72 : 0.56);
+      c.globalAlpha=fade*stroke;
       c.beginPath();c.moveTo(tx,ty);
       c.quadraticCurveTo((x+tx)*.5,(y+ty)*.5-(age-tail)*(y-ty)*.22,x,y);
       c.stroke();
       const light=weight*(6.4-p*2.2);
       c.globalAlpha=fade;
-      c.drawImage(glow(a.color),x-light,y-light,light*2,light*2);
+      c.drawImage(a.stamp,x-light,y-light,light*2,light*2);
       c.fillRect(x-weight*.65,y-weight*.65,weight*1.3,weight*1.3);
       if(!branch&&(long||a.phase<3)){
-        const f=.5+.28*Math.sin(a.phase);
+        const f=a.glitter;
         if(long){
           // Cooling fragments trail the hotter head, each at a different cadence.
+          const offset=(t*2+a.phase)%1;
           for(let k=0;k<5;k+=lightLoad?2:1){
-            const d=((t*2+a.phase+k*.2)%1);
+            let d=offset+k*.2;
+            if(d>=1)d--;
             c.globalAlpha=fade*(1-d)*(.54+.42*Math.sin(45*d+a.phase));
-            const jitter=Math.cos(k*76+a.phase)*weight*2.4*d;
+            const jitter=a.scatter[k]*weight*2.4*d;
             c.fillRect(x+(tx-x)*d+jitter,y+(ty-y)*d+jitter,weight*1.35,weight*1.35);
           }
         }
@@ -667,10 +701,19 @@ function fireworkSky(canvas,field,sound){
     return streams;
   }
 
+  // The exponential drag is shared by all samples of a willow trail.
+  // Factor out its changing age and reuse the fixed sample offsets.
+  function willowSteps(n){
+    return Array.from({length:n+1},(_,k)=>({dt:k*.79/n,drag:Math.exp(k*.79/n*2.25)}));
+  }
+  const fineSteps=willowSteps(9),lightSteps=willowSteps(5);
   function drawWillows(at,streams,soft=false){
     if(at<2||at>9.6)return;
     const radius=Math.min(w*.4,area.height*.41);
     const unitSize=clamp(radius/160,.72,1.7);
+    const steps=lightLoad?lightSteps:fineSteps;
+    const warm=glow('#ffac3c'),pale=glow(ivory),ember=glow(gold);
+    c.fillStyle=ivory;
     for(let i=0;i<streams.length;i+=soft?3:lightLoad||area.height<245?2:1){
       const p=streams[i],t=(at-p.at)*seconds;
       if(t<0||t>=3)continue;
@@ -678,25 +721,27 @@ function fireworkSky(canvas,field,sound){
       const r=radius*(soft ? (p.side ? .59:.84):p.side ? .79:1.17);
       const alpha=(soft ? .55:1)*unit((3-t)*.82)*(.75+.25*Math.sin(t*14+p.phase));
       const trail=p.warm?'#ffac3c':ivory;
-      c.strokeStyle=trail;c.fillStyle=ivory;
+      c.strokeStyle=trail;
       c.globalAlpha=.76*alpha;c.lineWidth=unitSize*(1.15-t*.19);
       c.beginPath();
-      const segments=lightLoad?5:9;
-      for(let k=0;k<=segments;k++){
-        const u=Math.max(0,t-k*.79/segments);
-        const reach=1-Math.exp(-u*2.25);
+      const drag=Math.exp(-t*2.25);
+      for(let k=0;k<steps.length;k++){
+        const u=Math.max(0,t-steps[k].dt);
+        const reach=u>0?1-drag*steps[k].drag:0;
         const px=x+r*(p.dx*reach+.009*u*u);
         const py=y+r*(p.fall*u*u*.21-p.dy*reach);
-        c.lineTo(px,py);
+        // Once the tail reaches the launch point the remaining samples
+        // coincide. Still draw their sparks, but don't retrace a zero line.
+        if(!k||t>steps[k-1].dt)c.lineTo(px,py);
         if(k===0){
           const s=unitSize*7.4;
-          c.drawImage(glow(trail),px-s,py-s,s*2,s*2);
+          c.drawImage(p.warm?warm:pale,px-s,py-s,s*2,s*2);
           c.fillRect(px-unitSize*.6,py-unitSize*.6,unitSize*1.2,unitSize*1.2);
         }else if(Math.cos(k*9+t*29+p.phase)>.1){
           c.fillRect(px+Math.sin(k*p.phase)*unitSize*1.7,py,unitSize*1.28,unitSize*1.7);
           if(!lightLoad&&k%3===1){
             const s=unitSize*4.5;
-            c.drawImage(glow(gold),px-s,py-s,s*2,s*2);
+            c.drawImage(ember,px-s,py-s,s*2,s*2);
           }
         }
       }
@@ -970,9 +1015,14 @@ function fireworkSky(canvas,field,sound){
     nextLaunch=time+.12;
     nextWish=time;
   }
-  function tick(now){
-    if(!active||document.hidden||now-last<14)return;
+  function tick(now,frameTime){
+    if(!active||document.hidden||now<=last)return;
+    // Throttle high-refresh displays by vsync, not by the arrival time of
+    // delayed callbacks. Use elapsed time for physics and for timer fallback.
+    const stamp=Math.abs(frameTime-now)<100?frameTime:now;
+    if(stamp-lastStamp<14&&now-last<25)return;
     if(!w||!h){resize();return}
+    lastStamp=stamp;
     const dt=(now-last)/1000;
     time+=premiere?dt:clamp(dt,0,.15);
     last=now;
@@ -1075,7 +1125,7 @@ function fireworkSky(canvas,field,sound){
   function resume(){
     if(!active||document.hidden)return;
     resize();
-    last=performance.now();
+    lastStamp=last=performance.now();
     clock.start(tick);
   }
   function startSky(show=false,classic=false){

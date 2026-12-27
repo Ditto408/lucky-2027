@@ -2,26 +2,41 @@
 // Run the same scene clock from a timer only while visible frames are stalled.
 function sceneClock(){
   let frame,watch,lastFrame,draw;
-  function tick(){
+  const stall=100;
+  function tick(timestamp){
     if(!draw)return;
     frame=window.requestAnimationFrame?.(tick);
+    if(!document.hidden)draw(performance.now(),timestamp);
+    // A long draw by itself isn't a missed animation callback.
     lastFrame=performance.now();
-    if(!document.hidden)draw(lastFrame);
+  }
+  function check(){
+    if(!draw)return;
+    watch=null;
+    const now=performance.now(),idle=now-lastFrame;
+    if(document.hidden||idle<stall){
+      watch=setTimeout(check,document.hidden?stall:Math.max(20,stall-idle));
+      return;
+    }
+    // Only pay for a full-rate timer while frame callbacks are missing.
+    // Account for the draw itself, and always leave time for input.
+    draw(now);
+    if(draw&&watch===null){
+      const cost=performance.now()-now;
+      watch=setTimeout(check,Math.max(4,Math.ceil(1000/60-cost)));
+    }
   }
   function stop(){
     window.cancelAnimationFrame?.(frame);
-    clearInterval(watch);
+    clearTimeout(watch);
     draw=null;
   }
   function start(fn){
     stop();
     draw=fn;
-    lastFrame=performance.now();
+    lastFrame=window.requestAnimationFrame?performance.now():-Infinity;
     frame=window.requestAnimationFrame?.(tick);
-    watch=setInterval(()=>{
-      const now=performance.now();
-      if(draw&&!document.hidden&&now-lastFrame>140)draw(now);
-    },40);
+    watch=setTimeout(check,window.requestAnimationFrame?stall:17);
   }
   return {start,stop};
 }
