@@ -922,26 +922,25 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     if(b>19&&b<29)starRiver(39+b-19,lean,true);
     c.restore();
   }
-  // Free-play text only. Six gold shooting stars or two scarlet fans.
+  // Free-play text only. Six gold shooting stars.
   // Sample a curved wake by age so its shape survives skipped frames.
-  function wishComets(scarlet,age,x,y,size,lean){
+  function wishComets(age,x,y,size,lean){
     const spread=1-Math.exp(-3.35*age),r=size*spread;
     const dot=Math.max(.9,Math.min(2.1,size/92));
     const fade=unit(age*3.6)*unit((3-age)*1.48);
     const fall=unit(age-1.94)**2;
-    const spin=(scarlet?1:-1)*(.24+1.38*(age-.37*fall));
+    const spin=-(.24+1.38*(age-.37*fall));
     const count=lean?14:compact?21:29;
     for(let i=0;i<6;i++){
-      const lane=scarlet?i%3:0;
-      const head=spin+(scarlet?Math.floor(i/3)*Math.PI-lane*.33:i*tau/6);
-      const reach=scarlet?1-lane*.145:i%2 ? .9:1;
-      const tint=scarlet?(lane===0?'#ff3345':lane===1?'#ff8558':gold):i%2?'#ffdd73':'#ff9a25';
+      const head=spin+i*tau/6;
+      const reach=i%2 ? .9:1;
+      const tint=i%2?'#ffdd73':'#ff9a25';
       for(let j=0;j<count;j++){
         const u=j/(count-1),trail=1-u;
         const phase=i*8.7+j*13.71;
         const twinkle=.74+.26*Math.cos(phase+age*9);
-        const a=head+(scarlet?-(1.97-lane*.21):1.12)*u;
-        const d=r*(reach-(scarlet ? .18:.48)*u+.026*u*Math.sin(phase));
+        const a=head+1.12*u;
+        const d=r*(reach-.48*u+.026*u*Math.sin(phase));
         const px=x+d*Math.cos(a),py=y+d*Math.sin(a)+r*fall*(.56+.32*Math.sin(phase));
         const power=fade*(1-u*u)*(1-u*(1-twinkle));
         if(j<4)light(px,py,dot*(15-j*2),tint,power*(.84-.16*j));
@@ -949,7 +948,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
         if(!lean&&j%2===0){
           const drift=(age*.92+phase)%1;
           light(px+r*.105*drift*Math.sin(phase),py+r*.2*drift*drift,
-            dot*4.6,scarlet?gold:white,power*(1-drift));
+            dot*4.6,white,power*(1-drift));
         }
       }
     }
@@ -969,24 +968,51 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       spark(x+r*(u+dx),y+r*(v+dy),dot*strength*(.64+.72*shimmer),color,
         fade*opacity*shimmer,star&&shimmer>.65);
     }
-    if(kind==='butterfly'){
-      // Mirrored wings turn towards the viewer, shedding a second line of dust.
-      const count=lean?19:compact?30:42;
-      const flap=.88+.14*Math.sin(age*6-.6);
-      for(const side of [-1,1]){
-        for(let wing=0;wing<2;wing++){
-          for(let j=0;j<count;j++){
-            const t=j/count,a=t*tau,s=Math.sin(a),arc=.5-.5*Math.cos(a);
-            const u=(.1+arc*(wing ? .63:.87)+s*(wing ? .15:.17))*flap;
-            const v=wing ? .12+.65*arc-.22*s : -.12-.71*arc+.25*s;
-            const n=j+wing*count;
-            point(side*u,v,n,wing?'#a999ff':'#52e9ff',1.23,.97,j%11===2);
-            if(!lean&&j%2===0)point(side*u*.78,v*.69,n+54,wing?pink:mint,.77,.76);
+    if(kind==='crackle'){
+      // Eight red stars split into little showers of gold in opposing pairs.
+      const count=lean?10:compact?15:21;
+      for(let i=0;i<8;i++){
+        const t=age-.36-(i%4)*.31;
+        if(t>1.55)continue;
+        const a=i*tau/8+.28+.24*Math.min(age,1.5);
+        const d=(i%2 ? .7:.86)+.06*Math.min(t,.8);
+        const u=d*Math.cos(a),v=d*Math.sin(a)+.09*Math.max(0,t)**2;
+        if(t<0){
+          for(let j=0;j<7;j++){
+            const p=1-j*.045;
+            point(u*p,v*p,i+j,'#ff4046',j?1:1.85,p**3,j===0);
           }
+          continue;
         }
-        for(let j=0;j<10;j++){
-          const t=j/9;
-          point(side*(.03+.19*t*t),-.23-.42*t,j,gold,j===9?1.75:.64,1,j===9);
+        const burn=unit((1.55-t)*1.38),open=1-Math.exp(-4.2*t);
+        light(x+r*u,y+r*v,dot*30,'#ff3025',fade*unit(1-t*1.4));
+        point(u,v,i,'#ff4345',2.14,burn,t<.34);
+        for(let j=0;j<count;j++){
+          const theta=a+j*2.4;
+          const reach=open*(.21+.075*Math.sin(j*8.25+i));
+          const dx=Math.cos(theta)*reach,dy=Math.sin(theta)*reach;
+          point(u+dx,v+dy,i*count+j,j%3?gold:'#ff5141',1.28,burn,j===0);
+          if(!lean)point(u+dx*.7,v+dy*.7,j,'#ff602e',.88,burn*.76);
+        }
+      }
+    }else if(kind==='tide'){
+      // Curling blue jets shed smaller sparks as their tails disappear.
+      const count=lean?16:compact?24:34;
+      for(let i=0;i<5;i++){
+        const head=i*tau/5+1.48*age-.26*fall;
+        for(let j=0;j<count;j++){
+          const p=j/count,a=head-1.18*p-.34*p*p;
+          const d=.94-.45*p+.06*Math.sin(age*3+i*5);
+          const u=d*Math.cos(a),v=d*Math.sin(a);
+          const color=p<.23?'#6bfffb':p<.6?'#51acff':'#9287ff';
+          if(j<4)light(x+r*u,y+r*(v+fall*.54),dot*(17-j*2),color,fade*(.7-.13*j));
+          point(u,v,i*count+j,color,j===0?2.24:1.65-.83*p,1-p*p,j===0);
+          if(!lean||j%2===0){
+            const phase=7.63*j+i*14.1,spray=.04+.15*p;
+            const glint=.72+.28*Math.cos(phase+age*9);
+            point(u+spray*Math.sin(phase),v+spray*Math.cos(phase),
+              i+j,j%2?mint:'#a7ccff',.92,glint*(1-p),j%13===2);
+          }
         }
       }
     }else if(kind==='blossom'){
@@ -1012,52 +1038,36 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
           point(u+.14*Math.sin(j*7+t),v+p*.27,i+j,pink,.86,1-p);
         }
       }
-    }else if(kind==='cascade'){
-      // Paired purple fountains, each with a different launch and crest.
-      const count=lean?10:compact?16:22;
-      for(const side of [-1,1]){
-        for(let i=0;i<6;i++){
-          const f=i/5,head=unit((age-f*.36)/(2.19-f*.41));
-          const crest=1-f*.47;
-          for(let j=0;j<count;j++){
-            const p=head-j/count*.61;
-            if(p<0)break;
-            const u=(.54+.49*f)*Math.sin(p*1.57);
-            const v=-.38-3.25*p*(1-p)*crest+1.25*p*p;
-            const lightness=1-j/count;
-            point(side*u,v,i*count+j,j===0?white:i%2?'#ae83ff':'#ffc1fa',
-              j===0?1.56:1.12,lightness,j===0&&i%2===0);
-            if(!lean&&j%3===1)point(side*(u+.055*Math.sin(j*4+i)),v+.12*(1-lightness),
-              j,gold,.72,lightness);
-          }
-        }
-      }
-    }else{
-      // A turning ice crystal grows branches from six separate rays.
-      const count=lean?8:compact?12:16;
-      for(let i=0;i<6;i++){
-        const a=i*tau/6+age*.81,dx=Math.cos(a),dy=Math.sin(a);
-        for(let j=0;j<count;j++){
-          const d=.43+.56*j/(count-1);
-          point(dx*d,dy*d,i*count+j,j%2?white:'#70edff',j===count-1?1.9:1.02,1,j===count-1);
-        }
-        for(let k=0;k<2;k++){
-          const at=.56+k*.21,grow=ease((age-.23-k*.23)*2.5);
-          for(let j=1;j<=count/2;j++){
-            const d=j*2/count*grow;
-            for(const side of [-1,1]){
-              const h=side*d*(.2-.065*k),v=at+d*.14;
-              point(dx*v-dy*h,dy*v+dx*h,i*7+j,k?mint:'#66b8ff',1,grow,j===count/2);
-            }
-          }
-        }
+    }else if(kind==='stardust'){
+      // Two waves of silver sparks flash independently and fall away.
+      const count=lean?84:compact?135:190;
+      for(let i=0;i<count;i++){
+        const t=age-(i%2)*.54;
+        if(t<=0)continue;
+        const a=i*2.4+t*.17,wave=1-Math.exp(-3*t);
+        const phase=Math.sin(i*19.71)*31;
+        const d=.38+wave*(.43+.225*Math.sin(phase));
+        const u=Math.cos(a)*d,v=Math.sin(a)*d+.041*t*t;
+        const pulse=(.5+.5*Math.cos(phase*3+t*(5+i%4)))**7;
+        const power=unit(t*4)*(.36+.64*wave);
+        point(u,v,i,i%3?'#9deaff':'#baa1ff',.82+1.04*pulse,power*(.64+.36*pulse),pulse>.88&&i%2===0);
+        if(i%3===0)point(u*.93,v*.93,i+21,white,.76,power*(1-pulse)*.8);
       }
     }
   }
 
   // Draw once per visible text wish. The same wish keeps its motif on resize.
-  const styles=['gold','moon','orbit','pinwheel','heart','scarlet','butterfly','blossom','cascade','crystal'];
-  const wishScale=[.72,.76,.78,1,.77,.72,.78,.78,.8,.77];
+  const styles=[
+    {scale:.72,draw:wishComets},
+    {scale:.76,draw:signature.bind(null,1)},
+    {scale:.78,draw:signature.bind(null,2)},
+    {scale:1,draw:signature.bind(null,3)},
+    {scale:.77,draw:signature.bind(null,4)},
+    {scale:.75,draw:wishSparks.bind(null,'crackle')},
+    {scale:.78,draw:wishSparks.bind(null,'tide')},
+    {scale:.78,draw:wishSparks.bind(null,'blossom')},
+    {scale:.78,draw:wishSparks.bind(null,'stardust')}
+  ];
   const remaining=[];
   let previous;
   function nextStyle(){
@@ -1086,13 +1096,12 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       soloist(item.id,stageTime,cx,y,r,lean);
     }else if(t<2.38){
       if(!item.fromSheep&&item.styleIndex===undefined)item.styleIndex=nextStyle();
-      const id=item.fromSheep?item.id:item.styleIndex;
-      const scale=item.fromSheep?1:wishScale[id];
+      const style=item.fromSheep?null:styles[item.styleIndex];
+      const scale=style?style.scale:1;
       const r=Math.min(item.radius*1.14,field.height*(item.featured ? .45:.275))*scale;
       const age=t*1.26+.04;
-      if(id>=6)wishSparks(styles[id],age,item.x,item.y-lift,r,lean);
-      else if(!item.fromSheep&&(id===0||id===5))wishComets(id===5,age,item.x,item.y-lift,r,lean);
-      else signature(id,age,item.x,item.y-lift,r,lean);
+      if(style)style.draw(age,item.x,item.y-lift,r,lean);
+      else signature(item.id,age,item.x,item.y-lift,r,lean);
       c.globalCompositeOperation='source-over';
       // Long wishes cross the inner rim. Dim those sparks behind the letters.
       const contrast=scale<1&&item.width>r*1.1 ? .76:.54;
