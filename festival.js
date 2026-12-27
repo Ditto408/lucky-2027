@@ -9,6 +9,8 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   const hint=party.querySelector('.party-sub span'),original=hint.textContent;
   let width,field,origins,compact,short,cx,cy,radius,weight,centerShade,skyGlow;
   let greeting,actor,actorSpan,lead=-1,finalWish,portrait;
+  let clearZone=null;
+  const limited=(v,a,b)=>Math.max(a,Math.min(b,v));
   let lettersSettled=false;
   const bank=party.querySelector('.bank');
   const dancers=sheep.map(()=>({x:0,y:0,size:0,amount:0}));
@@ -397,13 +399,19 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     }
   }
 
+  // Free-play wish motifs pause inside the measured phrase box so long lines stay legible.
+  function hiddenByText(x,y){
+    if(!clearZone)return false;
+    const dx=(x-clearZone.x)*clearZone.sx/clearZone.rx,dy=(y-clearZone.y)/clearZone.ry;
+    return dx*dx+dy*dy<1;
+  }
   function light(x,y,r,tint,alpha){
     c.globalAlpha=unit(alpha);
-    if(alpha<=0)return;
+    if(alpha<=0||hiddenByText(x,y))return;
     c.drawImage(glow(tint),x-r,y-r,2*r,2*r);
   }
   function spark(x,y,r,tint,alpha,star=false){
-    if(alpha<=0)return;
+    if(alpha<=0||hiddenByText(x,y))return;
     light(x,y,r*6,tint,alpha);
     c.fillStyle=white;
     c.fillRect(x-r*.54,y-r*.54,r*1.08,r*1.08);
@@ -1056,6 +1064,133 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     }
   }
 
+  // New motifs follow the measured phrase: short wishes get a tighter ring,
+  // long ones a wider oval so the centre stays open for the text.
+  function wishHalo(size){
+    return {rx:clearZone?.rx||size*.72,ry:clearZone?.ry||size*.52,
+      wide:Math.min(size*1.62,(clearZone?.frameW||field.width)*.47)};
+  }
+  // Hanging fireflies on a loose oval, swaying like tiny wind chimes.
+  function wishChimes(age,x,y,size,lean){
+    const hole=wishHalo(size);
+    const open=1-Math.exp(-2.9*age);
+    const fade=unit(age*3.4)*unit((3-age)*1.5);
+    const fall=unit(age-2.02)**2,dot=limited(size/108,.8,1.95);
+    const rx=limited(Math.max(size*.9,hole.rx+size*.16),size*.9,hole.wide);
+    const ry=limited(Math.max(size*.68,hole.ry+size*.44),size*.68,size*1.2);
+    const beams=lean?6:compact?7:8;
+    for(let i=0;i<beams;i++){
+      const a=i*tau/beams+.42+.09*Math.sin(age*1.2+i*1.7);
+      const sway=Math.sin(age*2.5+i*1.35)*size*.055;
+      const bx=x+Math.cos(a)*rx*open+sway*.35,by=y+Math.sin(a)*ry*open+fall*size*.38;
+      const tint=i%3===0?'#ffe58a':i%3===1?'#a9f5da':'#c6dcff';
+      light(bx,by,dot*18,tint,fade*.46);
+      const hang=size*(.2+.045*Math.sin(i*2.3));
+      const count=lean?4:6;
+      for(let j=0;j<count;j++){
+        const q=(j/(count-1))**1.55,tip=j===count-1;
+        const px=bx+sway*q*1.4+Math.sin(age*2.2+i+j*.7)*size*.02*q;
+        const py=by+hang*q+fall*size*.35*q;
+        const tw=.55+.45*Math.cos(age*6.1+i*2.2+j*.85);
+        if(tip)light(px,py,dot*24,tint,fade*(.25+.25*tw));
+        spark(px,py,dot*(tip?1.62:.86+.52*tw),tip&&i%2===0?'#fff7d2':tint,
+          fade*(.42+.6*tw)*(1-q*.3),tip&&tw>.4);
+      }
+    }
+    const flies=lean?11:compact?17:25;
+    for(let i=0;i<flies;i++){
+      const t=(age*.43+i*.137)%1;
+      const a=i*2.39996+age*(i%2?.24:-.17),d=.5+.5*t;
+      const u=Math.cos(a)*rx*d+Math.sin(age*1.7+i)*size*.045;
+      const v=Math.sin(a)*ry*d-size*.24*t*t+fall*size*.32*t;
+      const gl=.5+.5*Math.cos(age*7+i*3.1);
+      spark(x+u,y+v,dot*(.6+.95*gl),i%4===0?'#fff3b0':i%4===1?'#b8ffe6':'#ffd89c',
+        fade*(1-t)*(.48+.52*gl)*2.1);
+    }
+  }
+  // Dandelion seeds let go in two waves, each with a tiny tuft and soft wake.
+  function wishDandelion(age,x,y,size,lean){
+    const hole=wishHalo(size);
+    const fade=unit(age*3.5)*unit((3-age)*1.45);
+    const fall=unit(age-1.98)**2,dot=limited(size/105,.75,1.95);
+    const rx=limited(Math.max(size*.95,hole.rx+size*.28),size*.95,hole.wide);
+    const ry=limited(Math.max(size*.72,hole.ry+size*.42),size*.72,size*1.2);
+    const seeds=lean?10:compact?15:22;
+    for(let i=0;i<seeds;i++){
+      const wave=i%2?.4:0;
+      const t=unit((age-wave)/2.05);
+      if(t<=0)continue;
+      const grow=1-Math.exp(-3.6*t);
+      const a=i*2.39996+wave*.6+.1*Math.sin(age*1.25+i);
+      const layer=.58+.42*((i*5)%7)/6;
+      const d=layer*grow;
+      const sway=Math.sin(age*2.15+i*1.9)*size*.055*t;
+      const drift=fall*size*.3*(.55+.45*Math.sin(i*3.7));
+      const px=x+Math.cos(a)*rx*d+sway,py=y+Math.sin(a)*ry*d+drift+size*.045*t*t;
+      const tw=.68+.32*Math.cos(age*6.3+i*2.4);
+      const tint=i%3===0?'#ffe8a2':i%3===1?'#fff8e4':'#c8f2ff';
+      const power=fade*(1-t*.62)*(.58+.42*tw);
+      light(px,py,dot*13,tint,power*.72);
+      spark(px,py,dot*1.4,tint,power*1.38,i%6===0&&tw>.74);
+      const spin=a+age*.45,len=size*(.062+.036*(1-t));
+      for(let k=0;k<5;k++){
+        const b=spin+k*tau/5,reach=len*(k%2?.82:1);
+        spark(px+Math.cos(b)*reach,py+Math.sin(b)*reach,dot*.62,'#fff8dc',power*1.02);
+      }
+      if(!lean&&i%2===0)spark(px-Math.cos(a)*len*.95,py-Math.sin(a)*len*.95+size*.02,dot*.55,tint,power*.58);
+    }
+  }
+  // A crown of twinkling stars with short hanging strands sheds fine gold dust.
+  function wishGarland(age,x,y,size,lean){
+    const hole=wishHalo(size);
+    const fade=unit(age*3.4)*unit((3-age)*1.4);
+    const fall=unit(age-2.0)**2,dot=limited(size/126,.68,1.8);
+    const rx=limited(Math.max(size*.92,hole.rx+size*.18),size*.92,hole.wide);
+    const ry=limited(Math.max(size*.62,hole.ry+size*.42),size*.62,size*1.16);
+    const sweep=unit(age/.72),lamps=lean?9:compact?12:15;
+    for(let i=0;i<lamps;i++){
+      const u=i/(lamps-1),edge=Math.abs(u-.5)*2;
+      if(sweep<edge*.82)continue;
+      const a=Math.PI+u*Math.PI;
+      const sway=Math.sin(age*1.6+u*5.4)*size*.035;
+      const px=x+Math.cos(a)*rx,py=y+Math.sin(a)*ry+sway+fall*size*.32*(.35+edge);
+      const tw=(.5+.5*Math.sin(age*6.4-u*7.2+i*.9))**2;
+      const tint=i%3===0?'#ffe58c':i%3===1?'#fff6d8':'#ffe0a0';
+      light(px,py,dot*13,tint,fade*(.32+.38*tw));
+      spark(px,py,dot*(.95+.9*tw),tint,fade*(.5+.5*tw),tw>.5);
+      if(!lean||i%2===0){
+        const hang=size*(.15+.04*Math.sin(i*3.1));
+        for(let k=0;k<3;k++){
+          const q=(k+1)/3;
+          const dx=px+sway*q*.6+Math.sin(age*2.4+k+i*2)*size*.018*q;
+          const dy=py+hang*q*(.82+.12*Math.sin(age*2.2+i));
+          const gl=.5+.5*Math.sin(age*5.2+i*1.7+k*1.4);
+          spark(dx,dy,dot*(.42+.32*gl),k===2?'#fff1b8':tint,fade*(1-q*.55)*(.32+.5*gl));
+        }
+      }
+    }
+    const low=lean?6:compact?9:12;
+    for(let i=0;i<low;i++){
+      const appear=unit((age-.28)/.9);
+      if(!appear)continue;
+      const u=(i+.5)/low,a=u*Math.PI;
+      const px=x+Math.cos(a)*rx*.98+Math.sin(age*1.5+i)*size*.02,
+            py=y+Math.sin(a)*ry*.92+fall*size*.3;
+      const tw=.5+.5*Math.sin(age*4.9+u*8+i*1.3);
+      spark(px,py,dot*(.4+.55*tw),i%2?'#ffe9b0':'#d7e8ff',
+        fade*appear*(.24+.34*tw),i%4===0&&tw>.72);
+    }
+    const dust=lean?9:compact?14:20;
+    for(let i=0;i<dust;i++){
+      const u=(i+.5)/dust,a=Math.PI+u*Math.PI;
+      const t=unit((age*.44+i*.193)%1);
+      const px=x+Math.cos(a)*rx*(.94+.05*Math.sin(i*2.2))+Math.sin(age*2+i)*size*.04;
+      const py=y+Math.sin(a)*ry+size*(.11+t*.42)+fall*size*.22;
+      const gl=.55+.45*Math.cos(age*7+i);
+      spark(px,py,dot*.5,'#ffe9a6',fade*(1-t)*gl*.9);
+    }
+  }
+
   // Draw once per visible text wish. The same wish keeps its motif on resize.
   const styles=[
     {scale:.72,draw:wishComets},
@@ -1066,7 +1201,10 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     {scale:.75,draw:wishSparks.bind(null,'crackle')},
     {scale:.78,draw:wishSparks.bind(null,'tide')},
     {scale:.78,draw:wishSparks.bind(null,'blossom')},
-    {scale:.78,draw:wishSparks.bind(null,'stardust')}
+    {scale:.78,draw:wishSparks.bind(null,'stardust')},
+    {scale:.82,draw:wishChimes,own:true},
+    {scale:.83,draw:wishDandelion,own:true},
+    {scale:.84,draw:wishGarland,own:true}
   ];
   const remaining=[];
   let previous;
@@ -1098,13 +1236,33 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       if(!item.fromSheep&&item.styleIndex===undefined)item.styleIndex=nextStyle();
       const style=item.fromSheep?null:styles[item.styleIndex];
       const scale=style?style.scale:1;
-      const r=Math.min(item.radius*1.14,field.height*(item.featured ? .45:.275))*scale;
+      const base=Math.min(item.radius*1.14,field.height*(item.featured ? .45:.275))*scale;
       const age=t*1.26+.04;
-      if(style)style.draw(age,item.x,item.y-lift,r,lean);
-      else signature(item.id,age,item.x,item.y-lift,r,lean);
+      let patternR=base;
+      if(style){
+        // Adaptive margin: a longer phrase opens a wider hollow, and the motif
+        // may grow a little while staying inside its own text band.
+        const halfW=item.width*.5,halfH=item.height*.5;
+        const padX=limited(halfH*.34,10,22),padY=limited(halfH*.24,7,15);
+        const band=item.frameH||field.height;
+        const cap=Math.min(band*.46,item.radius*1.18);
+        patternR=Math.max(base,Math.min(cap,(halfW+padX)*.7));
+        // Classic circular motifs stretch gently into an oval around long phrases;
+        // the three newest motifs shape their own hollow from this box.
+        const sx=style.own?1:limited((halfW+padX)/(patternR*.94),1,1.6);
+        clearZone={x:item.x,y:item.y-lift,rx:halfW+padX,ry:halfH+padY,sx,frameW:item.frameW};
+        c.save();
+        if(sx>1){
+          const oy=item.y-lift;
+          c.translate(item.x,oy);c.scale(sx,1);c.translate(-item.x,-oy);
+        }
+        style.draw(age,item.x,item.y-lift,patternR,lean);
+        c.restore();
+        clearZone=null;
+      }else signature(item.id,age,item.x,item.y-lift,base,lean);
       c.globalCompositeOperation='source-over';
       // Long wishes cross the inner rim. Dim those sparks behind the letters.
-      const contrast=scale<1&&item.width>r*1.1 ? .76:.54;
+      const contrast=scale<1&&item.width>patternR*1.1 ? .76:.54;
       shade(item.x,item.y-lift,item.width*.8+20,item.height*1.2+12,
         contrast*unit((t-.08)*4)*unit(3-age));
     }

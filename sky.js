@@ -139,7 +139,8 @@ function fireworkSky(canvas,field,sound){
   function fitWish(item,available,room){
     const {node,line,featured,length}=item;
     let maxWidth=available;
-    let size=clamp(Math.min(w,h)*(featured ? .065 : .052),18,featured?48:37);
+    // Short wishes use more of their slot width; long ones still taper by units.
+    let size=clamp(Math.min(w,h)*(featured ? .066 : .058),18,featured?52:42);
     node.classList.remove('compact');
     if(length>12){
       if(!item.units){
@@ -218,6 +219,7 @@ function fireworkSky(canvas,field,sound){
     node.hidden=band<2*padY||maxWidth<textWidth-1;
     item.x=x+area.x;item.y=y+area.y;item.rise=rise;
     item.width=textWidth;item.height=textHeight;
+    item.frameW=range;item.frameH=band;
     item.radius=Math.min(radius()*(featured?1.33:1.03),height*.48,range*.56);
   }
   function removeWish(item){
@@ -395,6 +397,8 @@ function fireworkSky(canvas,field,sound){
     }
     const {type,colors}=shows[id];
     const arms=[];
+    // Free-play shells get a little more depth and organic drift; the show keeps its exact look.
+    const free=!premiere;
     const long=type==='willow'||type==='brocade'||type==='bouquet';
     const count=(lightLoad?30:small?42:72)+(type==='brocade'?16:0);
     const rotation=rand(0,tau);
@@ -406,6 +410,7 @@ function fireworkSky(canvas,field,sound){
       p.sx=p.sy=null;
       p.color=color;p.stamp=glow(color);p.thickness=thickness;p.delay=delay;
       p.fall=fall;p.life=duration;p.phase=phase;p.glitter=.5+.28*Math.sin(phase);
+      p.depth=free?rand(.62,1.12):1;p.sway=free?rand(.55,1.25):1;
       if(long&&!delay){
         const scatter=p.scatter||(p.scatter=[]);
         for(let k=0;k<5;k++)scatter[k]=Math.cos(k*76+phase);
@@ -462,7 +467,7 @@ function fireworkSky(canvas,field,sound){
       }
     }
     if(!withWish&&!lightLoad)for(let i=0;i<count/3;i++)arm(rand(0,tau),rand(.12,.38),pick(colors),.66);
-    blooms.push({x,y,r,type,long,withWish,arms,born:time-age,life:life*1.1,glint:glow(colors[0])});
+    blooms.push({x,y,r,type,long,withWish,free,arms,born:time-age,life:life*1.1,glint:glow(colors[0])});
   }
   function paintBloom(b){
     const age=time-b.born;
@@ -472,6 +477,15 @@ function fireworkSky(canvas,field,sound){
     const radius=b.r*(1.6+age*.25);
     c.globalAlpha=.55*unit(1-age/.74);
     if(age<.74)c.drawImage(b.glint,b.x-radius,b.y-radius,radius*2,radius*2);
+    if(b.free&&age<.42){
+      // Brief hot core for free-play shells; the show draws its own opening.
+      const flash=1-age/.42,cr=b.r*.3*(.55+age*.5);
+      c.globalAlpha=.82*flash*flash;
+      c.drawImage(b.glint,b.x-cr,b.y-cr,cr*2,cr*2);
+      c.fillStyle=ivory;c.globalAlpha=.92*flash*flash*flash;
+      const core=size*1.45;
+      c.fillRect(b.x-core,b.y-core,core*2,core*2);
+    }
     const spread=1-Math.exp(-drag*age);
     const tail=Math.max(0,age-(long ? 0.48 : 0.27));
     const back=1-Math.exp(-drag*tail);
@@ -497,7 +511,8 @@ function fireworkSky(canvas,field,sound){
         x+=a.sx*v;y+=a.sy*v;
         tx+=a.sx*u;ty+=a.sy*u;
       }
-      const weight=size*a.thickness;
+      const depth=b.free?a.depth:1;
+      const weight=size*a.thickness*(b.free ? .68+.42*depth : 1);
       // The quadratic control point is between the two ends. Cull only
       // when the entire stroke, halo and drifting fragments miss the canvas.
       const pad=weight*6.4+1;
@@ -506,11 +521,13 @@ function fireworkSky(canvas,field,sound){
       const fade=unit((1-p)*2.15)*(.86+.14*Math.cos(t*15+a.phase));
       if(lastColor!==a.color)c.strokeStyle=lastColor=a.color;
       c.lineWidth=Math.max(.55,weight*(1.15-p*.65));
-      c.globalAlpha=fade*stroke;
+      c.globalAlpha=fade*stroke*(b.free ? .74+.34*depth : 1);
       c.beginPath();c.moveTo(tx,ty);
-      c.quadraticCurveTo((x+tx)*.5,(y+ty)*.5-(age-tail)*(y-ty)*.22,x,y);
+      const driftArc=b.free ? a.sway*weight*1.5*(1-p) : 0;
+      c.quadraticCurveTo((x+tx)*.5+driftArc*Math.cos(a.phase),
+        (y+ty)*.5-(age-tail)*(y-ty)*.22+driftArc*Math.sin(a.phase),x,y);
       c.stroke();
-      const light=weight*(6.4-p*2.2);
+      const light=weight*(6.4-p*2.2)*(b.free ? .9+.16*depth : 1);
       c.globalAlpha=fade;
       c.drawImage(a.stamp,x-light,y-light,light*2,light*2);
       c.fillRect(x-weight*.65,y-weight*.65,weight*1.3,weight*1.3);
@@ -533,6 +550,18 @@ function fireworkSky(canvas,field,sound){
         if(a.phase<.65&&age>.3){
           c.fillRect(x-3*weight,y,6*weight,1);c.fillRect(x,y-3*weight,1,6*weight);
         }
+      }
+      if(b.free&&!branch&&a.phase<1.25&&!lightLoad){
+        // Slow embers keep drifting after the bright head has moved on.
+        for(let k=0;k<2;k++){
+          const d=((t*.52+a.phase*.23+k*.5)%1)*.82;
+          const ex=x+(tx-x)*d+Math.sin(a.phase+k*2+age*1.4)*weight*1.8;
+          const ey=y+(ty-y)*d+d*d*weight*2.4;
+          c.globalAlpha=fade*(1-d)*.46;
+          c.fillStyle=k?'#ffd27a':ivory;
+          c.fillRect(ex,ey,weight*.85,weight*.85);
+        }
+        c.fillStyle=ivory;
       }
     }
     // Light spills onto the clouds as the burst blooms.
