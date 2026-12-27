@@ -273,7 +273,8 @@ function fireworkSky(canvas,field,sound){
       const {node,glyphs,life,rise}=item;
       const t=time-item.born,p=t/life;
       if(p>=1){removeWish(item);continue}
-      const enter=unit((t-.06)/.49),fade=unit((life-t)/.68);
+      // Clear a sheep's caption before it descends through the text band.
+      const enter=unit((t-.06)/.49),fade=unit((life-t-(item.solo ? .46:0))/.68);
       const lift=rise*(.59*p+.41*(1-(1-p)**3));
       stage?.wish(item,t,lift,lightLoad);
       paintEmbers(item,t,lift,fade);
