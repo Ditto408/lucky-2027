@@ -377,7 +377,7 @@
     showParty();
   }
   function playSky(premiere){
-    sky.startSky(premiere);
+    sky.startSky(premiere,urlParams.get('show')==='classic');
     sound?.night(true,premiere,sky.showBeat);
     if(!premiere)sound?.bloom(.82);
   }
@@ -412,6 +412,11 @@
     $('night-sky').focus({preventScroll:true});
     haptic(12);
     playSky(true);
+  };
+  $('party-skip').onclick=()=>{
+    if(party.hidden||!sky.skipShow())return;
+    haptic(10);
+    $('night-sky').focus({preventScroll:true});
   };
   function leaveParty(){
     closeParty();
@@ -811,7 +816,7 @@
   }
   window.visualViewport?.addEventListener('resize',fitKeyboard);
   window.visualViewport?.addEventListener('scroll',fitKeyboard);
-  $('party-again').onclick=()=>{haptic(12);setComposing(true)};
+  $('party-again').onclick=()=>{haptic(12);sky.skipShow();setComposing(true)};
   $('cancel-bless').onclick=()=>{
     setComposing(false);
     $('party-again').focus({preventScroll:true});

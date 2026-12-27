@@ -459,16 +459,27 @@ h1{line-height:1;font-size:0}
 .party-sub{display:flex;align-items:center;justify-content:center;white-space:nowrap;
   font-size:clamp(14px,1.85 * var(--u),20px);font-weight:600;letter-spacing:.045em;
   text-shadow:0 2px 5px #131544,0 0 14px #1c194f;margin:clamp(12px,2vh,26px) 0 clamp(14px,2.5vh,30px)}
-#party-replay{
+#party-replay,#party-skip{
   position:relative;gap:.32em;min-height:44px;margin:-12px 0 -12px .9em;padding:0 .2em 0 .9em;
   color:#ffe4a1;font-weight:700;letter-spacing:.025em;text-shadow:inherit;animation:replay-in .3s ease-out .22s both;
 }
-#party-replay::before{content:"";position:absolute;left:0;height:1em;width:1px;background:#fff6}
-#party-replay svg{width:1.15em;transition:transform .32s}
-#party-replay:active{color:#fff}
+#party-replay::before,#party-skip::before{content:"";position:absolute;left:0;height:1em;width:1px;background:#fff6}
+#party-replay svg,#party-skip svg{width:1.15em;transition:transform .32s}
+#party-skip{display:none;color:#ffeabe}
+#party.extended #party-skip{display:inline-flex;animation:show-skip .28s .32s both}
+@keyframes show-skip{from{visibility:hidden;opacity:0}to{visibility:visible;opacity:1}}
+#party-replay:active,#party-skip:active{color:#fff}
 #party-replay:hover svg,#party-replay:focus-visible svg{transform:rotate(-45deg)}
 @keyframes replay-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 #party:not(.premiere) .party-sub p{animation:make-room .38s ease-out}
+#party.extended .mascot{transform-origin:50% 95%}
+#party.extended .mascot .kitten{animation-play-state:paused}
+#party.extended .party-sub p{animation:none}
+@media(max-height:565px) and (min-height:320px){
+  #party.extended .party-sheep{display:flex}
+  #party.extended .mascot{width:44px}
+  #party.extended .party-sub{margin:11px 0 16px}
+}
 @keyframes make-room{from{transform:translateX(3.75em)}to{transform:none}}
 #party.premiere #party-replay{display:none}
 @media(max-width:339px){.party-sub span{display:none}}

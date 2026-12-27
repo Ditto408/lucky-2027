@@ -650,9 +650,10 @@ function fireworkSky(canvas,field,sound){
     return streams;
   }
 
-  // Four bars. The actual night track is the conductor when available.
+  // The original four bars open both shows. The full performance runs
+  // for one 64-beat loop of the night track.
   // Normalised shell positions live inside the clear sky, not the viewport.
-  function fireworksShow(){
+  function fireworksShow(classic){
     const party=field.parentElement;
     const sheep=Array.from(party.querySelectorAll('.mascot'));
     for(const el of sheep)el.classList.remove('cheering');
@@ -679,7 +680,9 @@ function fireworkSky(canvas,field,sound){
     core.drawImage(glow(ivory),14,14,20,20);
     const cues=[];
     function shell(at,x,y,width,id,source=null,flight=1){
-      cues.push({at,x,y,width,id,source,flight});
+      const cue={at,x,y,width,id,source,flight};
+      cues.push(cue);
+      return cue;
     }
     function pair(at,x,y,width,left,right,from=null,flight=1){
       shell(at,x,y,width,left,from,flight);
@@ -715,6 +718,12 @@ function fireworkSky(canvas,field,sound){
     shell(15,.5,.42,1.38,6,2,2);
     shell(15,.5,.42,.82,5,3,2);
 
+    const festival=classic?null:window.festivalActs?.({c,glow,party,sheep,greeting,pair,shell,shows,lights});
+    const duration=festival?64:16;
+    const progress=party.querySelector('#show-progress');
+    let progressStep=-1;
+    if(festival)party.classList.add('extended');
+
     function layout(origin){
       if(!streams)streams=goldenWillows();
       origins=sheep.map((el,i)=>{
@@ -723,6 +732,7 @@ function fireworkSky(canvas,field,sound){
           {x:w*(i+.5)/6,y:area.y+area.height};
       });
       size=Math.min(area.width*.92,area.height*1.08,w*.82);
+      festival?.layout(w,area,origins,small);
       let digit=0;
       for(const a of cues){
         if(a.at===8&&a.id===0)a.x=.5+(digit++-1.5)*size/(4*w);
@@ -748,7 +758,11 @@ function fireworkSky(canvas,field,sound){
       beat=Number.isFinite(song)&&Math.abs(song-predicted)<.55?
         clamp(song,previous+dt*.9,predicted+dt):predicted;
       const hit=n=>previous<n&&beat>=n;
-      if(hit(16))return false;
+      if(beat>=duration)return false;
+      if(festival&&Math.floor(beat*4)!==progressStep){
+        progressStep=Math.floor(beat*4);
+        progress.setAttribute('stroke-dashoffset',62.832*(1-unit(beat/duration)));
+      }
       const r=Math.min(radius()*1.07,area.height*.365);
       for(const a of cues){
         if(!hit(a.at))continue;
@@ -756,9 +770,12 @@ function fireworkSky(canvas,field,sound){
         if(age<1.6)burst(w*a.x,area.y+a.y*area.height,r*a.width,a.id,age);
       }
       const downbeat=Math.floor(beat);
-      if(hit(downbeat)&&beat-downbeat<.32&&[0,2,4,6,8,10,12,13,14,15].includes(downbeat)){
-        sound?.bloom(downbeat%4===0 ? .94 : .48);
+      const accent=beat<16?[0,2,4,6,8,10,12,13,14,15].includes(downbeat):
+        beat<40?downbeat%4===1:beat>=60||[42,46,48,52,54,56,58].includes(downbeat);
+      if(hit(downbeat)&&beat-downbeat<.32&&accent){
+        sound?.bloom(downbeat%4===0||beat>=16&&beat<40 ? .94 : .48);
       }
+      if(beat>=16){festival.dance(beat);return true}
       for(let i=0;i<sheep.length;i++){
         const launch=2-Math.min(i,5-i);
         const p=unit((beat-launch)/.86)+unit((beat-10.6)/1.1)+unit((beat-13)/.84);
@@ -768,6 +785,7 @@ function fireworkSky(canvas,field,sound){
       return true;
     }
     function trails(){
+      if(beat>=16)festival.background(beat,lightLoad);
       drawWillows();
       for(const a of cues){
         const age=beat-a.at+a.flight;
@@ -779,10 +797,10 @@ function fireworkSky(canvas,field,sound){
       }
       // Paired banks of gold comets rise in a travelling fan. The second
       // volley opens outwards, leaving the four digits unobstructed.
-      for(const cue of [0,3,6.1,10.8,13]){
+      for(const cue of [0,3,6.1,10.8,13,41,47,54,58,61]){
         if(beat<cue||beat>cue+3)continue;
         const count=lightLoad?6:small?8:14;
-        const ice=cue===0||cue===6.1;
+        const ice=cue===0||cue===6.1||cue===41||cue===54;
         const tint=ice?'#64eaff':gold;
         for(const sign of [-1,1]){
           for(let i=0;i<count;i++){
@@ -886,6 +904,7 @@ function fireworkSky(canvas,field,sound){
       c.restore();
     }
     function lettering(){
+      if(beat>=16){festival.foreground(beat,lightLoad);return}
       if(beat<8){drawGreeting();return}
       const cx=w/2,cy=area.y+area.height*.43;
       const reveal=unit((beat-8)/1.5),scatter=unit((beat-14)/1.65);
@@ -922,11 +941,15 @@ function fireworkSky(canvas,field,sound){
     }
     function finish(){
       for(const el of sheep)el.style.removeProperty('transform');
+      if(festival){
+        festival.finish();
+        party.classList.remove('extended');
+      }
       greeting.remove();
       party.classList.remove('premiere');
       field.setAttribute('aria-label','在夜空中放烟花');
     }
-    return {layout,advance,trails,lettering,finish,get beat(){return beat}};
+    return {layout,advance,trails,lettering,finish,extended:!!festival,get beat(){return beat}};
   }
   function finishShow(){
     premiere?.finish();
@@ -1005,7 +1028,23 @@ function fireworkSky(canvas,field,sound){
     rocket(item.x,item.y,item.radius,id,0,item,x);
     nextWish=time+item.life+.5;
   }
-  function cheer(id,name,text,source){feature(text,name+'送你',id,source)}
+  function cheer(id,name,text,source){
+    if(premiere?.extended){
+      const from=source.getBoundingClientRect();
+      const x=from.left+from.width/2-canvas.getBoundingClientRect().left;
+      rocket(w*(id<3?.14:.86),area.y+area.height*rand(.25,.7),radius()*.7,id,0,null,x);
+      return;
+    }
+    feature(text,name+'送你',id,source);
+  }
+  function skipShow(){
+    if(!premiere)return false;
+    finishShow();
+    rockets.length=blooms.length=0;
+    resize();
+    if(!wishes.length)autoWish(true);
+    return true;
+  }
   function burstBlessing(text){untilReplay=8;feature(text,'你的祝福',0)}
   function resume(){
     if(!active||document.hidden)return;
@@ -1013,7 +1052,7 @@ function fireworkSky(canvas,field,sound){
     last=performance.now();
     clock.start(tick);
   }
-  function startSky(show=false){
+  function startSky(show=false,classic=false){
     // Replays keep the sky, star field and wish pool, but no previous
     // rockets, messages or confetti should spill into the new downbeat.
     if(active){
@@ -1022,7 +1061,7 @@ function fireworkSky(canvas,field,sound){
       rockets.length=blooms.length=rain.length=0;
     }else time=sequence=turn=0;
     active=true;
-    if(show)premiere=fireworksShow();
+    if(show)premiere=fireworksShow(classic);
     resume();
   }
   function stopSky(){
@@ -1040,5 +1079,5 @@ function fireworkSky(canvas,field,sound){
   window.addEventListener('pageshow',resume);
   canvas.addEventListener('contextrestored',()=>{w=h=0;resume()});
   function showBeat(){return premiere?.beat??null}
-  return {startSky,stopSky,setBlessings,burstAt,burstSky,burstBlessing,cheer,showBeat};
+  return {startSky,stopSky,setBlessings,burstAt,burstSky,burstBlessing,cheer,showBeat,skipShow};
 }

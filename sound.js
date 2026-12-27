@@ -55,17 +55,31 @@ function gameSound(controls){
     if(loop){
       mediaPlaying=false;
       mediaBeatOffset=0;
-      let triedSeek=false;
+      let triedSeek=false,nearEnd=false;
+      // Some native players rewind a looping MP3 but leave it paused at
+      // zero. WebKit can deliver pause either side of the seeked event.
+      function resumeLoop(){
+        if(!nearEnd||!player.paused||player.seeking||player.currentTime>=1)return;
+        nearEnd=false;
+        if(audible()&&!track&&player.dataset.track===scene)player.play()?.catch(()=>{});
+      }
+      player.ontimeupdate=()=>{
+        if(player.currentTime>=1)nearEnd=player.duration-player.currentTime<1.5;
+        if(player.paused)resumeLoop();
+      };
+      player.onpause=player.onseeked=resumeLoop;
       player.onwaiting=()=>{mediaPlaying=false};
       player.onplaying=()=>{
         if(!audible()||track||player.dataset.track!==scene)return;
-        const offset=showOffset();
+        // The 64th beat is just past the loop point. Seek within the file.
+        const logical=showOffset();
+        const offset=logical!==null&&player.duration>0?logical%player.duration:logical;
         if(offset!==null&&Math.abs(player.currentTime-offset)>.1){
           // A WebView or server without range support can clamp a seek to
           // zero and fire "playing" again. Never seek in a loop. Align the
           // closest audible beat if this player must start at the beginning.
           const ranges=player.seekable;
-          if(!triedSeek&&ranges.length&&ranges.start(0)<=offset&&offset<=ranges.end(0)){
+          if(!triedSeek&&offset<player.duration-.1&&ranges.length&&ranges.start(0)<=offset&&offset<=ranges.end(0)){
             triedSeek=true;
             try{player.currentTime=offset}catch{}
           }
@@ -131,7 +145,7 @@ function gameSound(controls){
     channel.gain.setTargetAtTime(1,start,crossfade ? .14 : .08);
     source.connect(channel);
     channel.connect(bed);
-    source.start(start,offset);
+    source.start(start,offset%buffer.duration);
     track={name,source,gain:channel.gain,start:start-offset};
   }
 
