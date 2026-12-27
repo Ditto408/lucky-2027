@@ -844,19 +844,19 @@ function fireworkSky(canvas,field,sound){
       }
       // Paired banks of gold comets rise in a travelling fan. The second
       // volley opens outwards, leaving the four digits unobstructed.
-      for(const cue of [0,3,6.1,10.8,13,41,47,54,58,61]){
+      for(const cue of [0,3,6.1,10.8,13,41,47,58,61]){
         if(beat<cue||beat>cue+3)continue;
         const count=lightLoad?6:small?8:14;
-        const ice=cue===0||cue===6.1||cue===41||cue===54;
+        const ice=cue===0||cue===6.1||cue===41;
         const tint=ice?'#64eaff':gold;
         for(const sign of [-1,1]){
           for(let i=0;i<count;i++){
             const u=i/(count-1);
             const age=(beat-cue-u*.83)/1.92;
             if(age<0||age>=1)continue;
-            const sx=w*(.5+sign*(ice ? .19 : cue===3 ? .43 : .34));
+            const sx=w*(.5+sign*(cue>=58 ? .43 : ice ? .19 : cue===3 ? .43 : .34));
             const sy=area.y+area.height*1.04;
-            const dx=w*sign*(ice ? -.12+.44*u : cue===3 ? -.46+.52*u : -.21+.41*u);
+            const dx=w*sign*(cue>=58 ? -.135+.23*u : ice ? -.12+.44*u : cue===3 ? -.46+.52*u : -.21+.41*u);
             const dy=area.height*(ice ? .24+.21*u : cue===3 ? .45+.35*u : .3+.47*u);
             const start=Math.max(0,age-.47);
             const x=t=>sx+t*dx,y=t=>sy-dy*t*(2.16-t*1.24);

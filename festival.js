@@ -8,7 +8,8 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   const wishes=['财运滚滚','夜夜好梦','好运连连','准点下班','爱有回音','万事胜意'];
   const hint=party.querySelector('.party-sub span'),original=hint.textContent;
   let width,field,origins,compact,short,cx,cy,radius,weight,centerShade,skyGlow;
-  let greeting,actor,actorSpan,lead=-1,finalWish;
+  let greeting,actor,actorSpan,lead=-1,finalWish,portrait;
+  const bank=party.querySelector('.bank'),dancers=[];
   const solos=[];
 
   function begin(line,pair,shell){
@@ -18,9 +19,9 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       const at=17+i*4;
       // The sheep itself carries the fuse to the centre of the shell.
       const solo=shell(at,.5,.37,.64,i,i,0);
-      const echo=shell(at+.64,.5,.24,.94,(i+2)%6);
-      const echo2=shell(at+1.35,.5,.53,.74,(i+3)%6);
-      const echo3=shell(at+2.3,.5,.65,.8,i%2?0:1);
+      const echo=shell(at+.7,.5,.24,.77,(i+2)%6);
+      const echo2=shell(at+1.64,.5,.53,.62,(i+3)%6);
+      const echo3=shell(at+2.75,.5,.65,.55,i%2?0:1);
       solos.push({solo,echo,echo2,echo3});
     }
     pair(40.5,.15,.38,.94,1,1);
@@ -32,22 +33,21 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     pair(48,.26,.17,.9,4,2,0);
     shell(49,.5,.33,1.17,6);
     pair(50.5,.14,.38,.93,5,5);
-    pair(52,.27,.22,1.09,0,0,1);
-    pair(53,.06,.51,.8,4,2);
-    // Six fuses gather, then the colour travels from the centre outwards.
-    shell(56,.5,.37,.88,6,2,0);
-    pair(56.5,.32,.28,.8,1,4,1);
-    pair(57,.17,.36,.98,2,2,0);
-    pair(57.5,.055,.58,.7,5,5);
-    pair(58.5,.23,.17,.96,4,1,0);
-    pair(59.5,.1,.42,.92,0,0,2);
-    shell(60,.5,.35,1.26,6,3,1.45);
-    pair(60.5,.31,.18,.74,2,4,1);
-    pair(61,.15,.23,1.12,5,5,0);
-    pair(62,.22,.43,1.15,0,0,1,1.4);
-    pair(62.5,.09,.56,.86,2,4,0,1.4);
-    shell(63,.5,.34,1.5,6,2,1.75);
-    shell(63,.5,.34,.98,5,3,1.75);
+    pair(52,.19,.25,.83,0,0,1);
+    // Leave a clear beat for the stars to meet, then open the canopy
+    // above the words. The side banks still fire on the closing accents.
+    shell(56,.5,.16,.92,6,2,0);
+    pair(56.5,.23,.15,.86,1,4,1);
+    pair(57.2,.10,.39,.76,2,2,0);
+    pair(58.5,.075,.16,.86,4,1,0);
+    pair(59.5,.17,.28,.90,0,0,2);
+    shell(60,.5,.18,1.19,6,3,1.45);
+    pair(60.5,.26,.09,.78,2,4,1);
+    pair(61,.115,.19,1.06,5,5,0);
+    pair(62,.19,.34,1.02,0,0,1,1.4);
+    pair(62.5,.065,.48,.81,2,4,0,1.4);
+    shell(63,.5,.29,1.48,6,2,1.75);
+    shell(63,.5,.29,.92,5,3,1.75);
   }
 
   function layout(w,area,anchors,small){
@@ -64,6 +64,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     skyGlow.addColorStop(0,'#001d50');
     skyGlow.addColorStop(.72,'#003b5b');
     skyGlow.addColorStop(1,'#091f4700');
+    portrait=compose();
     const wide=w>area.height*1.5;
     for(const [i,{solo,echo,echo2,echo3}] of solos.entries()){
       const side=i%2?1:-1;
@@ -81,32 +82,72 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   const lift=t=>t>0&&t<1?4*t*(1-t):0;
   function motion(i,b){
     if(b<40)return .72*lift(((b-16)%4-1.35-Math.abs(i-Math.floor((b-16)/4))*.17)/.93);
-    if(b<48)return 1.45*lift((b-40-i*.42)/1.56)+1.22*lift((b-44-(5-i)*.4)/1.45);
-    if(b<54)return .86*lift((b-48-i*.6)/1.95);
-    return 1.12*lift((b-54-Math.min(i,5-i)*.25)/1.41)+.7*lift((b-55.85-i*.12)/.94);
+    if(b<48)return 1.28*lift((b-40-i*.42)/1.56)+1.08*lift((b-44-(5-i)*.4)/1.45);
+    if(b<51.8)return .65*lift((b-48-i*.4)/1.55);
+    return .9*lift((b-52.15-Math.min(i,5-i)*.5)/1.03);
   }
-  function chorus(i,b){
-    const order=Math.min(i,5-i);
-    const amount=ease((b-57.12-order*.17)/1.54)*ease((63.97-b)/.96);
-    const home=origins[i],space=short?width*.72:Math.min(width*.93,field.height*1.92);
-    const size=Math.min(space/6.3,home.size*1.55);
-    const x=(cx+space*(i-2.5)/6-home.x)*amount;
-    const height=short ? .55-order*.106:compact ? .803-order*.088:.787-order*.074;
-    const toss=.045*lift((b-58.58-i*.13)/.63);
-    const y=amount*(home.y-field.y-field.height*(height+.019*Math.sin(b*4+i)-toss));
-    return {x,y,scale:1+amount*(size/home.size-1),amount};
+
+  // A close group portrait on phones, one continuous arc on wide screens.
+  // Stage coordinates are independent of CSS transforms on the buttons.
+  function compose(){
+    const H=field.height;
+    const twoRows=width<H*1.16&&!short;
+    const span=short?Math.min(width*.82,H*3.66):Math.min(width*.92,H*2);
+    const size=twoRows?Math.min(width*.292,H*.233):span/6.04;
+    const font=Math.max(15,Math.min(width*.105,H*(short ? .184:.13),82));
+    const baseline=field.y+H*(short ? .185:twoRows ? .342:.39);
+    const starY=field.y+H*(short ? .20:twoRows ? .162:.155);
+    const places=origins.map((home,i)=>{
+      const col=Math.floor(i/2)-1,front=i%2===1;
+      if(twoRows){
+        const offset=col*size*(front ? 1.01:1.075);
+        const base=front ? .822:.595;
+        return {x:cx+offset+(front?1:-1)*size*.038,
+          y:field.y+H*base+size*(col===0?(front ? .116:-.115):.008),
+          size:size*(front?1.06:.98)};
+      }
+      const rim=Math.abs(i-2.5)/2.5;
+      return {x:cx+(i-2.5)*span/6,
+        y:field.y+H*((short ? .72:.708)+rim*rim*(short ? .068:.1)),
+        size:size*(1-.055*rim)};
+    });
+    return {places,font,baseline,starY,twoRows};
   }
+
   function dance(b){
+    const gathering=b>53.5&&b<63.2;
+    party.classList.toggle('giving',gathering);
+    const together=ease((b-54.8)/2.4)*ease((64-b)/1.18);
+    if(together>0||bank.style.transform){
+      bank.style.transform=together?'scaleY('+(1+(portrait.twoRows ? .32:.18)*together)+')':'';
+    }
     for(let i=0;i<sheep.length;i++){
-      const hop=motion(i,b),dir=i<3?1:-1;
-      const sway=Math.sin(Math.PI*b/2-i*.74),bow=lift((b-52.7)/1.17);
-      const {x,y,scale,amount}=chorus(i,b);
-      const tilt=sway*(b>=40?9:4)+dir*(bow*20-hop*13+amount*7);
-      const home=origins[i];
+      const home=origins[i],spot=portrait.places[i],pair=Math.min(i,5-i);
+      const dir=i<3?1:-1;
+      // On a phone the back row needs to clear the front row before
+      // they spread sideways. Reverse that order on the way home.
+      const front=portrait.twoRows&&i%2===1;
+      const enter=portrait.twoRows?54.36+(front ? .88:0)+Math.floor(i/2)*.1:54.55+pair*.32;
+      const exit=portrait.twoRows?(front?62.39:62.98):62.65+pair*.12;
+      const up=unit((b-enter)/(front?1.58:1.85)),down=unit((b-exit)/(front?1.06:63.98-exit));
+      const amount=ease(up)*(1-ease(down));
+      const hop=motion(i,b);
+      const sway=Math.sin(Math.PI*b/2-i*.74);
+      // All six lean in and take one bow.
+      const bow=lift((b-57.55-pair*.12)/1.04);
+      const bounce=lift((b-59.8-pair*.13)/1.2);
+      const size=home.size+(spot.size-home.size)*amount;
+      const turn=dir*(-10*lift(up)+7*lift(down)+amount*(4+12*bow-5*bounce)-hop*12);
+      const tilt=sway*(b>=40?7:4)*(1-amount*.7)+turn;
       const angle=Math.abs(tilt)*tau/360;
-      const edge=home.size*scale*.5*(Math.sin(angle)+Math.cos(angle))+2;
-      const dx=Math.min(width-edge-home.x,Math.max(edge-home.x,x+home.size*sway*.04));
-      sheep[i].style.transform='translate('+dx+'px,'+(-y)+'px) translateY('+(-hop*61+bow*8)+'%) rotate('+tilt+'deg) scale('+scale+')';
+      const edge=size*.5*(Math.sin(angle)+Math.cos(angle))+2;
+      const x=home.x+(spot.x-home.x)*amount+size*.025*sway;
+      const y=home.y+(spot.y-home.y)*amount-size*(.58*hop+.16*lift(up)+.12*bounce-.078*bow);
+      const px=Math.min(width-edge,Math.max(edge,x));
+      const el=sheep[i];
+      el.style.transform='translate('+(px-home.x)+'px,'+(y-home.y)+'px) rotate('+tilt+'deg) scale('+size/home.size+')';
+      el.style.zIndex=amount&&front?'1':'';
+      dancers[i]={x:px,y,size,amount};
     }
   }
 
@@ -525,25 +566,13 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   function canopy(b,lean){
     const H=field.height;
     if(b<54)return;
-    const ry=H*.37;
-    for(let i=0;i<6;i++){
-      const p=unit((b-54-i*.06)/1.69);
-      if(!p||p===1)continue;
-      const start=origins[i],tone=shows[i].colors[0];
-      for(let j=0;j<30;j++){
-        const t=Math.max(0,p-j*.016);
-        const x=start.x+(cx-start.x)*t+width*.15*Math.sin(t*Math.PI)*(i%2?1:-1);
-        const y=start.y+(field.y+ry-start.y)*(1-(1-t)**1.8);
-        spark(x,y,weight*(3.1-j*.092),tone,(1-j/30)*unit(t*8),!j);
-      }
-    }
     for(const at of [56,60]){
       const age=b-at;
       if(age<0||age>6)continue;
       const big=at===60;
       const fade=unit((6-age)*.64);
       const R=Math.min(width*(big ? .53:.4),H*(big ? .83:.61));
-      const y=field.y+H*(big ? .35:.37);
+      const y=field.y+H*(big ? .20:.16);
       const count=short?44:lean?72:compact?102:164;
       light(cx,y,Math.min(R,width*.5),big?'#ff7d42':'#ff4d86',.8*unit(1-age));
       for(let i=0;i<count;i++){
@@ -588,10 +617,6 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
         c.stroke();
       }
     }
-    for(let i=0;i<6;i++){
-      const {x,y,amount}=chorus(i,b);
-      if(amount)light(origins[i].x+x,origins[i].y-y,origins[i].size*1.58,lights[i],amount*.95);
-    }
   }
   function background(b,lean){
     c.save();
@@ -607,11 +632,111 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     c.translate(x,y);c.scale(rx,ry);c.fillRect(-1,-1,2,2);c.restore();
   }
 
-  // A spark from each sheep lights one syllable underneath the arch.
-  // Stay in the same beat loop so seeking, closing and replaying have
-  // no delayed callbacks to cancel.
-  function dedication(b){
-    if(b<58.5||b>=63.48){
+  // Keep a star from each solo. Its launch follows the animal's actual
+  // position, then follows a fixed arc, independent of the display rate.
+  function keepsakes(b,lean){
+    c.save();
+    c.globalCompositeOperation='lighter';
+    for(let i=0;i<6;i++){
+      const age=b-18.7-i*4;
+      const start=52.4+.5*Math.min(i,5-i);
+      const flight=unit((b-start)/(55.85-start));
+      if(age<0||flight>=1)continue;
+      const pose=dancers[i],home=origins[i],solo=solos[i].solo;
+      const x0=width*solo.x,y0=cy;
+      const x1=home.x,y1=home.y-home.size*.82;
+      const release=unit(age/1.36);
+      const head=ease(release);
+      const twinkle=.75+.25*Math.sin(b*4+i);
+      const tone=shows[i].colors[0];
+      const n=lean?13:24;
+      const parked=b>=start-.32?ease((b-start+.32)/.32):0;
+      const dockX=pose.x+(x1-pose.x)*parked;
+      const dockY=pose.y-pose.size*.85;
+      const baseY=dockY+(y1-dockY)*parked;
+      for(let j=flight?n:0;j>=0;j--){
+        const q=j/n;
+        const a=unit(flight-q*.235);
+        const arc=Math.sin(a*Math.PI);
+        const x=flight?x1+(cx-x1)*ease(a)+(i<3?-1:1)*width*.076*arc:
+          x0+(dockX-x0)*head+(i<3?-1:1)*radius*.69*lift(release);
+        const y=flight?y1+(portrait.starY-y1)*(1-(1-a)**1.72):
+          y0+(baseY-y0)*head-radius*.28*lift(release)+Math.sin(b*2+i)*weight*2;
+        const alpha=unit(age*3)*(1-q)*unit((1-flight)*6);
+        if(!j){
+          const r=Math.min(pose.size*.25,weight*11+3)*(.88+.25*arc);
+          light(x,y,r*3.35,tone,alpha*(.74-.57*ease((flight-.7)/.25)));
+          charm(star,x,y,r,-.21+.24*Math.sin(i+b*2),alpha*twinkle);
+          spark(x-r*.54,y-r*.52,weight,tone,alpha*twinkle,true);
+        }else{
+          spark(x,y,(.7+1.53*alpha)*weight,tone,alpha*unit((1-a)*4),j%11===0);
+        }
+      }
+    }
+    c.restore();
+  }
+
+  function wishStar(b,lean){
+    const age=b-55.38;
+    if(age<0||short)return;
+    const show=ease(age/.5)*ease((63.48-b)/.96);
+    const shine=lift((age-.19)/1.37);
+    const size=portrait.font*(.8+.34*shine+.042*Math.cos(b*3.25));
+    const y=portrait.starY;
+    c.save();c.globalCompositeOperation='lighter';
+    light(cx,y,size*(3.3+shine),'#ffb02d',show*(.48+.24*shine));
+    light(cx,y,size*1.4,'#ffe79a',show*.68);
+    // Leave the centre clear for the same gold star each sheep brought.
+    const n=lean?15:30;
+    c.translate(cx,y);c.rotate(.095*Math.sin(age*2));
+    for(let k=0;k<n;k++){
+      const a=tau*k/n;
+      const l=(.9+.24*Math.sin(13*k+b)+.55*shine)*size;
+      c.lineWidth=weight*.77;c.strokeStyle=gold;c.globalAlpha=.44*show;
+      c.beginPath();c.moveTo(.56*size*Math.cos(a),.56*size*Math.sin(a));
+      c.lineTo(l*Math.cos(a),l*Math.sin(a));c.stroke();
+      if(k%2===0)spark(l*Math.cos(a),l*Math.sin(a),weight*.86,white,show*.76,k%10===0);
+    }
+    charm(star,0,0,size*.91,0,show);
+    spark(-size*.36,-size*.31,weight*(1.86+.44*Math.sin(6*b)),white,show,true);
+    c.restore();
+  }
+
+  // Light beneath the feet and a shared band of stardust bring the
+  // group onto the cloud bank. Leave the sky above them for the message.
+  function cloudLight(b,lean){
+    c.save();c.globalCompositeOperation='lighter';
+    for(let i=0;i<6;i++){
+      const {x,y,size,amount}=dancers[i];
+      if(!amount)continue;
+      const z=y+size*.39;
+      c.save();c.translate(x,z);c.scale(1,.29);
+      light(0,0,size*1.25,'#ffbf7d',amount*.76);
+      light(0,0,size*.74,'#fff1be',amount*.74);
+      c.restore();
+      const count=lean?12:23;
+      for(let j=0;j<count;j++){
+        const u=(j+.18*Math.cos(j*87+i))/count-.5;
+        const py=z+size*(.2*u*u+.024*Math.sin(u*8+i+b*2)+.036*Math.cos(j*14));
+        spark(x+u*size*1.29,py,weight*(.61+.47*Math.cos(j*74)),j%2?white:gold,
+          amount*(.55+.44*Math.sin(b*5+j*13)),j%9===0);
+      }
+    }
+    c.restore();
+  }
+
+  function dedication(b,lean){
+    if(b<52)return;
+    const {font,baseline,starY}=portrait;
+    const frame=ease((b-52)/2.65)*ease((64-b)/1.24);
+    c.save();
+    // One pool of blue behind the title and the star. Keep the outer
+    // bursts at their original brightness and let the middle fall back.
+    shade(cx,baseline,width*.55,field.height*.61,frame*.84);
+    shade(cx,starY,font*2.9,font*2.33,frame*.49);
+    cloudLight(b,lean);
+    c.restore();
+    if(b<55.57||b>=63.52){
       finalWish?.remove();finalWish=null;return;
     }
     if(!finalWish){
@@ -624,71 +749,71 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       }
       party.append(finalWish);
     }
-    const size=Math.max(15,Math.min(60,width*.092,field.height*(short ? .175:.102)));
-    const step=size*1.2;
-    const y=field.y+field.height+origins[0].size*(short ? .35:.09);
-    const fade=ease((63.46-b)/.54);
-    finalWish.style.fontSize=size+'px';
+    const step=font*1.14;
+    const fade=ease((63.52-b)/.92);
+    finalWish.style.fontSize=font+'px';
     finalWish.style.left=cx+'px';
-    finalWish.style.top=y+'px';
-    finalWish.style.opacity=ease((b-59.08)/.44)*fade;
-    c.save();
-    shade(cx,y,step*4,size*1.23,.46*ease((b-58.89)/.63)*fade);
-    c.globalCompositeOperation='lighter';
+    finalWish.style.top=baseline+'px';
+    finalWish.style.opacity=ease((b-56.24)/.76)*fade;
+    c.save();c.globalCompositeOperation='lighter';
     for(let i=0;i<6;i++){
       const letter=finalWish.children[i];
-      const age=b-58.58-i*.13;
-      const arrive=ease((age-.52)/.32),hop=lift((age-.56)/.61);
-      const x=cx+(i-2.5)*step;
+      const offset=i-2.5;
+      const age=b-55.95-Math.abs(offset)*.24;
+      const arrive=ease((age-.2)/.83);
+      const x=cx+offset*step;
       letter.style.opacity=arrive;
-      letter.style.transform='translateY('+((1-arrive)*.38-hop*.105-(1-fade)*.25)+'em) scale('+(.7+.3*arrive+.17*hop)+')';
+      letter.style.transform='translate('+(-offset*(1-arrive)*.19)+'em,'+((1-arrive)*.22-(1-fade)*.24)+'em) scale('+(.77+.23*arrive)+')';
       if(age<=0)continue;
-      const home=origins[i],from=chorus(i,b);
-      const tint=shows[i].colors[0];
-      if(age<1.16){
-        const dx=home.x+from.x-x,dy=home.y-from.y-y+home.size*from.scale*.24;
-        for(let j=0;j<20;j++){
-          const u=(age-j*.021)/.72;
-          if(u<=0||u>1)continue;
-          const px=x+dx*(1-ease(u)),py=y+dy*(1-u*u);
-          spark(px,py,weight*(2.85-j*.116),j? tint:white,(1-j/20)*unit((1-u)*7),!j);
+      const tone=lights[i];
+      // Light breaks from the shared star and settles on each letter.
+      if(age<1.06){
+        for(let j=0;j<15;j++){
+          const u=unit((age-j*.018)/.8);
+          if(!u||u===1)continue;
+          const px=cx+(x-cx)*ease(u);
+          const py=starY+(baseline-starY)*u*u;
+          spark(px,py,weight*(2.2-j*.104),tone,(1-j/15)*unit((1-u)*6)*ease(u*3),j===0);
         }
       }
-      if(hop>0)light(x,y,size*1.22,gold,hop*.92);
-      for(let k=0;k<10;k++){
-        const t=age-.67-k%3*.052;
-        if(t<=0||t>=1.48)continue;
-        const dx=Math.cos(k*11+i)*size*.84*t;
-        const dy=size*(t*t-t*(1.23+.92*Math.sin(k*21)));
-        spark(x+dx,y+dy,weight*.95,k%2?gold:tint,unit(1.48-t),k===1);
+      light(x,baseline,font*1.01,gold,lift((age-.56)/.88)*.54);
+      if(b>62.5){
+        for(let k=0;k<17;k++){
+          const t=unit((b-62.5-k%4*.11)/.67);
+          const dx=font*t*Math.sin(k*43+i);
+          spark(x+dx,baseline-font*t*(.42+.62*Math.cos(k*9)),weight,white,lift(t)*.85,k===0);
+        }
       }
     }
-    // A pin of light underlines the words and leaves a short golden wake.
-    const sweep=unit((b-60.3)/2.12),length=step*3.42;
-    for(let j=0;j<=68;j++){
-      const p=sweep-j/100;
+    const sweep=unit((b-57.34)/3.1),length=step*3.46;
+    for(let j=0;j<=96;j++){
+      const p=sweep-j/130;
       if(p<0)break;
-      const py=y+size*(.56+.24*Math.sin(p*Math.PI));
-      spark(cx+(p*2-1)*length,py,weight*(j===0?2.2:.92),
-        gold,(1-j/69)*unit((1-sweep)*6)*fade,j===0);
+      const y=baseline+font*(.52+.22*Math.sin(p*Math.PI));
+      spark(cx+(p*2-1)*length,y,weight*(j===0?2.1:.72),
+        gold,(1-j/97)*unit((1-sweep)*6)*fade,j===0);
     }
     for(const side of [-1,1]){
-      const x=cx+side*step*3.44;
-      const twinkle=1.65+.54*Math.sin(b*5+side);
-      spark(x,y,weight*twinkle,gold,ease(b-59.4)*fade,true);
+      const x=cx+side*step*3.4;
+      const twinkle=1.84+.47*Math.sin(b*4+side);
+      spark(x,baseline,weight*twinkle,gold,ease(b-56.9)*fade,true);
     }
     c.restore();
   }
   function foreground(b,lean){
     if(b>=40){
-      greeting.style.opacity=0;land();dedication(b);return;
+      greeting.style.opacity=0;land();
+      dedication(b,lean);
+      keepsakes(b,lean);
+      wishStar(b,lean);
+      return;
     }
     const i=Math.floor((b-16)/4),t=b-16-i*4;
     const x=solos[i].solo.x*width;
     const textX=short?width-x:x;
     const textY=short?cy:cy+radius*1.13;
     const fontSize=Math.max(14,Math.min(52,radius*(short ? .32:.226)));
-    const alpha=ease((t-.91)*2.75)*ease((3.32-t)*2.65);
+    const alpha=ease((t-.6)*3.45)*ease((3.49-t)*3.45);
     c.save();c.globalCompositeOperation='lighter';
     signature(i,t-1,x,cy,radius,lean);
     soloist(i,t,x,cy,radius,lean);
@@ -697,6 +822,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       spark(textX+side*offset,textY,weight*(1.66+.47*Math.sin(t*6)),lights[i],alpha,true);
     }
     c.restore();
+    keepsakes(b,lean);
     if(greeting.textContent!==wishes[i]){
       greeting.classList.add('solo-line');
       greeting.textContent=wishes[i];greeting.style.color=lights[i];
@@ -741,6 +867,9 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     land();
     finalWish?.remove();finalWish=null;
     solos.length=0;greeting=null;
+    bank.style.removeProperty('transform');
+    party.classList.remove('giving');
+    for(const el of sheep)el.style.removeProperty('z-index');
     hint.textContent=original;
   }
   return {begin,layout,dance,background,foreground,night,wish,land,finish};
