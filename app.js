@@ -1,4 +1,4 @@
-(() => {
+function startLuckyGame(spriteImg,getArt,audio){
   'use strict';
   const $=id=>document.getElementById(id);
   // The Worker owns both public reads and writes.
@@ -48,7 +48,19 @@
   let rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, resetArmed=false;
   let cardRevision=0, messageRevision=0;
   const stage=$('stage'),machine=$('machine'),button=$('spin');
-  const sound=window.gameSound?.([$('music'),$('party-music')]);
+  // Sound may arrive after the game is ready. Never block a draw on audio.
+  let sound;
+  const controls=[$('music'),$('party-music')];
+  audio.then(setup=>{
+    if(setup)sound=setup(controls);
+  }).catch(()=>{}).then(()=>{
+    if(!sound)for(const control of controls){
+      control.disabled=true;
+      control.setAttribute('aria-pressed','false');
+      control.setAttribute('aria-label','音乐暂不可用');
+      control.title='音乐暂不可用';
+    }
+  });
   const album=$('album'),sheet=$('overlay'),result=$('result'),collection=$('collection');
   const copyBtn=$('copy'),saveBtn=$('save'),resetBtn=$('reset-album');
   const copyLabel=copyBtn.querySelector('span'),saveLabel=saveBtn.querySelector('span');
@@ -58,15 +70,14 @@
   const themeColor=document.querySelector('meta[name="theme-color"]');
   const dayColor=themeColor.content;
   const engine=toyEngine(machine,$('tank'),$('effects'));
-  const sky=fireworkSky($('sky'),$('night-sky'),sound);
+  const sky=fireworkSky($('sky'),$('night-sky'),{
+    nightBeat:()=>sound?.nightBeat(),bloom:level=>sound?.bloom(level)
+  });
   const nightClouds=new Image();
   // History stores only which screen is open. A fresh document never
   // inherits a collection or an unlocked screen from a previous visit.
   const visit=performance.timeOrigin||Date.now();
 
-  // Preload and decode sprite sheet ahead of the first draw and poster export.
-  const spriteImg=new Image();
-  spriteImg.src='./assets/cats.webp';
   spriteImg.decode?.().catch(()=>{});
 
   function haptic(pattern){
@@ -249,10 +260,14 @@
               if(data.deduplicated){
                 message='已有相同祝福，不重复发布';
               }else{
-                message='祝福已公开，大家都能看到啦！';
+                message='🎆 祝福已升空，正在飞向大家的夜空';
                 feedRevision++;
                 sharedBlessings=publicItems([text,...sharedBlessings]);
                 storeFeed();
+              }
+              if(lastSubmit.text===text){
+                lastSubmit.published=true;
+                lastSubmit.onPublish?.();
               }
             }else if(res.status===422||data?.moderated){
               message=reasons[data?.reason]||'这条祝福仅自己可见';
@@ -397,7 +412,7 @@
     $('cta').textContent=n?'再扭一次':'扭一下';
     $('tagline').textContent=n===0?'新年第一扭，哪只小羊来报喜？':
       n===6?'六只好运咩，六份祝福都到啦！':n===5?'还差最后一只，马上就集齐啦！':'下一只小羊，会带来什么好运？';
-    $('caption').textContent=(n?'再集 '+(6-n)+' 只':'集齐 6 只')+'，解锁漫天烟花';
+    $('caption').textContent=n?'再集 '+(6-n)+' 只，解锁漫天烟花':'连续扭6次，解锁专属烟花秀';
     $('caption').hidden=unlockedParty;
     skyLink.hidden=!unlockedParty;
     $('tip').textContent=n===6?'全员到齐！点小羊重温祝福':n?'已集齐 '+n+' / 6，点小羊查看好运签':'每轮六只不重复，集齐就能放烟花';
@@ -425,7 +440,7 @@
     panel.querySelector('.close').focus({preventScroll:true});
   }
   function close(){
-    if(posterModal&&!posterModal.hidden){posterModal.hidden=true;posterImg?.removeAttribute('src');sheet?.removeAttribute('inert')}
+    if(!posterModal.hidden)closePoster();
     engine.stop();
     resetActionButtons();
     disarmReset();
@@ -445,7 +460,7 @@
     if(!premiere)sound?.bloom(.82);
   }
   function showParty(){
-    if(posterModal&&!posterModal.hidden){posterModal.hidden=true;posterImg?.removeAttribute('src');sheet?.removeAttribute('inert')}
+    if(!posterModal.hidden)closePoster();
     flushPendingBlessings();
     engine.stop();
     resetActionButtons();
@@ -487,6 +502,8 @@
     try{if(history.state?.fireworks===visit)history.back()}catch{}
   }
   function closeParty(){
+    if(!posterModal.hidden)closePoster();
+    printVersion++;
     messageRevision++;
     clearTimeout(feedTimer);
     sky.stopSky();
@@ -500,11 +517,15 @@
     if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
   }
   function closePoster(){
-    if(!posterModal)return;
+    printVersion++;
+    personalLine='';
+    delete lastSubmit.onPublish;
     posterModal.hidden=true;
-    if(posterImg)posterImg.removeAttribute('src');
-    sheet?.removeAttribute('inert');
-    saveBtn?.focus({preventScroll:true});
+    posterImg.removeAttribute('src');
+    $('download').removeAttribute('href');
+    sheet.removeAttribute('inert');
+    party.removeAttribute('inert');
+    (party.hidden?saveBtn:$('memory')).focus({preventScroll:true});
   }
   function fireworks(big,theme) {
     sound?.bloom(big?.8:.68);engine.celebrate(big,theme);
@@ -592,6 +613,93 @@
     c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);
     c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();
   }
+  // Fixed QR (version 3, error correction M) for https://ditto408.github.io/lucky-2027/
+  // Store the modules locally, without encoding a visitor's URL or wish.
+  const qrRows=[
+    0x1fc7477f,0x1042ed41,0x175e455d,0x1756bd5d,0x17568f5d,0x1057e841,
+    0x1fd5557f,0x00126400,0x17c43a7c,0x15118ff1,0x0e68e450,0x0509817a,
+    0x067279ac,0x00b70f71,0x00c3391c,0x0a3070b2,0x00d30eac,0x1d29cf75,
+    0x11ecf9b4,0x16a1a382,0x154e59f7,0x001b1d1f,0x1fc6335c,0x10594713,
+    0x175809f4,0x175b518f,0x1757337e,0x1040c1da,0x1fd368b4,
+  ];
+  function drawInvite(c,x,y,step){
+    const count=qrRows.length;
+    c.save();
+    c.fillStyle='#fff';
+    roundRectPath(c,x,y,(count+8)*step,(count+8)*step,3*step);
+    c.fill();
+    c.fillStyle='#171335';
+    qrRows.forEach((row,i)=>{
+      for(let j=0;j<count;j++){
+        if(row&(1<<(count-j-1)))c.fillRect(x+(4+j)*step,y+(4+i)*step,step,step);
+      }
+    });
+    c.restore();
+  }
+
+  const touchSave=/MicroMessenger|iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||
+    (navigator.maxTouchPoints>1&&/Macintosh/i.test(navigator.userAgent));
+  const photo=$('memory'),prints=posterModal.querySelector('.prints'),tip=posterModal.querySelector('.poster-tip');
+  const include=$('include-wish'),includeBox=include.querySelector('input'),download=$('download');
+  let printVersion=0,art,personalLine='';
+  function preview(src,label,group=false){
+    const keepsake=!party.hidden;
+    posterImg.src=src;
+    posterImg.alt=label;
+    posterModal.setAttribute('aria-label',label);
+    posterModal.classList.toggle('keepsake',keepsake);
+    posterModal.classList.toggle('group',group);
+    prints.hidden=!keepsake;
+    include.hidden=!keepsake||group||!personalLine;
+    tip.hidden=!touchSave;
+    download.hidden=touchSave;
+    if(!touchSave){
+      download.download=label+'.png';
+      download.href=src;
+      download.textContent=group?'保存合照':'保存纪念卡';
+    }
+    if(posterModal.hidden){
+      (keepsake?party:sheet).setAttribute('inert','');
+      posterModal.hidden=false;
+      posterModal.scrollTop=0;
+      $('poster-close').focus({preventScroll:true});
+    }
+  }
+  function renderPrint(group){
+    const cv=art.render({sprites:spriteImg,frames,clouds:nightClouds,drawInvite,group,
+      wish:includeBox.checked?personalLine:''});
+    preview(cv.toDataURL('image/png'),group?'2027 六羊合照':'2027 新年纪念卡',group);
+    $('print-wish').setAttribute('aria-pressed',String(!group));
+    $('print-group').setAttribute('aria-pressed',String(group));
+  }
+  photo.onclick=async()=>{
+    if(party.hidden||!blessForm.hidden||sky.showBeat()!==null||!posterModal.hidden)return;
+    const version=++printVersion;
+    photo.disabled=true;
+    photo.querySelector('span').textContent='生成中…';
+    try{
+      art=await getArt();
+      if(version!==printVersion||party.hidden||!blessForm.hidden||sky.showBeat()!==null)return;
+      personalLine=lastSubmit.published?lastSubmit.text:'';
+      // If confirmation arrives during preview, offer the option without
+      // changing a picture that the visitor might already be saving.
+      includeBox.checked=!!personalLine;
+      if(!personalLine)lastSubmit.onPublish=()=>{
+        personalLine=lastSubmit.text;
+        include.hidden=posterModal.classList.contains('group');
+      };
+      renderPrint(false);
+    }catch{
+      if(version===printVersion)flash('纪念卡没准备好，请再试一次');
+    }finally{
+      photo.disabled=false;
+      photo.querySelector('span').textContent='纪念卡';
+    }
+  };
+  $('print-wish').onclick=()=>renderPrint(false);
+  $('print-group').onclick=()=>renderPrint(true);
+  includeBox.onchange=()=>renderPrint(false);
+
   async function saveCardImage(){
     if(currentId===null||!saveBtn)return;
     const revision=cardRevision;
@@ -698,20 +806,19 @@
 
       c.save();
       c.setLineDash([12,10]);c.lineWidth=3;c.strokeStyle=theme?theme.dash:'#eab25e';
-      c.beginPath();c.moveTo(cx+44,cy+918);c.lineTo(cx+cw-44,cy+918);c.stroke();
+      c.beginPath();c.moveTo(cx+44,cy+888);c.lineTo(cx+cw-44,cy+888);c.stroke();
       c.restore();
 
-      c.font='700 28px system-ui,"PingFang SC","Microsoft YaHei",sans-serif';
+      c.font='400 38px Lucky,"PingFang SC","Microsoft YaHei",sans-serif';
       c.fillStyle=theme?theme.foot:'#a83a24';
-      c.fillText('2027 新年快乐 · 来扭一只属于你的好运咩',W/2,cy+996);
+      c.textAlign='left';
+      c.fillText('2027 新年快乐',cx+70,cy+960);
+      c.font='700 28px system-ui,"PingFang SC","Microsoft YaHei",sans-serif';
+      c.fillText('扫码扭一只属于你的好运咩',cx+70,cy+1013);
+      drawInvite(c,cx+cw-213,cy+911,4);
 
-      const isMobileWechat=/MicroMessenger|iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||
-        (navigator.maxTouchPoints>1&&/Macintosh/i.test(navigator.userAgent));
-      if(isMobileWechat&&posterModal&&posterImg){
-        posterImg.src=cv.toDataURL('image/png');
-        posterModal.hidden=false;
-        sheet?.setAttribute('inert','');
-        $('poster-close')?.focus({preventScroll:true});
+      if(touchSave){
+        preview(cv.toDataURL('image/png'),'2027 好运签 · '+name);
         saveLabel.textContent='保存签图';
       }else{
         const blob=await new Promise(res=>cv.toBlob(res,'image/png'));
@@ -769,10 +876,15 @@
       if(revision===messageRevision&&!party.hidden)$('sent').textContent=message;
     }
     const notice=publishNotice(text);
-    if(notice||!BLESSING_API){report(notice||'已在本机绽放，未公开');return}
+    // Only a public wish submitted during this visit can go on a keepsake.
+    if(notice||!BLESSING_API){
+      lastSubmit={text:'',ts:0};
+      report(notice||'已在本机绽放，未公开');return;
+    }
     const now=Date.now();
     const duplicate=pendingBlessings.includes(text);
     if(!duplicate&&now-refreshedAt<feedTTL&&sharedBlessings.some(s=>policy.wishKey(s)===policy.wishKey(text))){
+      lastSubmit={text,ts:now,revision,published:true};
       report('已有相同祝福，不重复发布');
       return;
     }
@@ -791,7 +903,7 @@
     lastSubmit={text,ts:now,revision};
     if(navigator.onLine===false)report('已在本机绽放，联网后自动发布');
     else if(duplicate||retryTimer||flushingPending||now<nextPostAt)report('已在本机绽放，正在排队发布');
-    else report('祝福已升空，正在发布…');
+    else report('祝福已绽放，正在发布…');
     flushPendingBlessings();
   }
 
@@ -891,6 +1003,7 @@
     $('party-again').hidden=active;
     party.classList.toggle('composing',active);
     if(active){
+      printVersion++;
       $('sent').textContent='';
       updateInput();
       // Keep focus in the tap handler so iOS opens the keyboard.
@@ -927,7 +1040,12 @@
   document.addEventListener('keydown',e=>{
     if(posterModal&&!posterModal.hidden){
       if(e.key==='Escape')closePoster();
-      else if(e.key==='Tab'){e.preventDefault();$('poster-close')?.focus({preventScroll:true})}
+      else if(e.key==='Tab'){
+        const keys=[...posterModal.querySelectorAll('button,a[href],input')].filter(n=>n.offsetParent!==null);
+        const first=keys[0],lastKey=keys[keys.length-1];
+        if(e.shiftKey&&document.activeElement===first){e.preventDefault();lastKey.focus()}
+        if(!e.shiftKey&&document.activeElement===lastKey){e.preventDefault();first.focus()}
+      }
       return;
     }
     const activePanel=!party.hidden?party:(!sheet.hidden?(result.hidden?album:result):null);
@@ -960,4 +1078,4 @@
   });
   update();
   flushPendingBlessings();
-})();
+}

@@ -53,11 +53,32 @@ function harness(responses,queue=['新年好'],opts={}){
 }
 test('html loads shared wish helpers before the app and scripts parse',()=>{
   const html=read('index.html');
-  assert.match(html,/src="\.\/app\.js\?v=\d+"/);
+  assert.match(html,/script\('\.\/app\.js\?v=\d+','startLuckyGame'\)/);
   for(const file of ['wish-pool.js','worker/moderation.js']){
     assert.ok(html.includes(file)&&html.indexOf(file)<html.indexOf('app.js?'));
   }
   new vm.Script(app);
+  new vm.Script(read('keepsake.js'));
+  assert.match(html,/连续扭6次，解锁专属烟花秀/);
+});
+test('a late confirmation can offer the current wish without printing a different queued one',async()=>{
+  const x=harness([ok,ok],['排在前面的祝福','最新祝福']);
+  let notified=0;
+  x.ctx.lastSubmit.onPublish=()=>{notified++};
+  await x.flush();
+  assert.equal(notified,0);
+  assert.ok(!x.ctx.lastSubmit.published);
+  await x.advance(6250);
+  assert.equal(notified,1);
+  assert.equal(x.ctx.lastSubmit.published,true);
+});
+test('moderation and unconfirmed delivery never offer text for the keepsake',async()=>{
+  for(const response of [Response.json({ok:false}),Response.json({moderated:true},{status:422})]){
+    const x=harness([response]);
+    await x.flush();
+    assert.ok(!x.ctx.lastSubmit.published);
+    assert.doesNotMatch(x.sent.textContent,/祝福已升空/);
+  }
 });
 for(const legacy of [false,true])for(const phase of ['headers','body']){
   test('timeout '+phase+' legacy='+legacy,async()=>{
@@ -84,7 +105,7 @@ for(const [label,response] of [
   test('keep ambiguous delivery queued: '+label,async()=>{
     const x=harness([response]);await x.flush();
     assert.equal(x.ctx.pendingBlessings.length,1);assert.equal(x.ctx.state().feedRevision,0);
-    assert.doesNotMatch(x.sent.textContent,/已公开/);assert.deepEqual(x.waits(),[3000]);
+    assert.doesNotMatch(x.sent.textContent,/已公开|飞向大家/);assert.deepEqual(x.waits(),[3000]);
   });
 }
 for(const [status,after,expected] of [
@@ -109,7 +130,8 @@ test('ack, rate spacing, queue persistence and duplicate do not overstate delive
   assert.equal(x.ctx.sharedBlessings.length,1);assert.deepEqual(x.waits(),[]);
 });
 test('a second submission just after success waits only residual interval',async()=>{
-  const x=harness([ok,ok]);await x.flush();assert.match(x.sent.textContent,/已公开/);
+  const x=harness([ok,ok]);await x.flush();assert.match(x.sent.textContent,/祝福已升空，正在飞向大家的夜空/);
+  assert.equal(x.ctx.lastSubmit.published,true);
   await x.advance(1450);x.ctx.pendingBlessings.push('快乐');await x.flush();
   assert.deepEqual(x.waits(),[4800]);await x.advance(4800);assert.equal(x.calls.length,2);
 });

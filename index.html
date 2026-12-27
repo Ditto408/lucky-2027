@@ -18,14 +18,21 @@
   <link rel="preload" href="./assets/machine.webp" as="image">
   <link rel="preload" href="./assets/logotype.webp" as="image">
   <link rel="preload" href="./assets/cats.webp" as="image">
-  <link rel="stylesheet" href="./style.css?v=71">
-  <script defer src="./capsules.js?v=67"></script>
-  <script defer src="./festival.js?v=68"></script>
-  <script defer src="./wish-pool.js?v=70"></script>
-  <script defer src="./sky.js?v=71"></script>
-  <script defer src="./sound.js?v=59"></script>
-  <script defer src="./worker/moderation.js?v=70"></script>
-  <script defer src="./app.js?v=71"></script>
+  <!-- Standalone so the recovery screen also works if the stylesheet fails. -->
+  <style>
+    body{margin:0;background:#79c7fa}
+    html:not(.ready) #stage,html:not(.ready) #effects,html:not(.ready) .symbols,[hidden]{display:none!important}
+    #arrival{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;align-items:center;justify-content:center;
+      background:linear-gradient(#79c7fa,#ddeeff);color:#173f76;font:700 17px/1.5 system-ui,sans-serif;text-align:center}
+    #arrival svg{width:88px;height:88px;animation:arrive .9s ease-in-out infinite alternate}
+    #arrival p{margin:10px 15px 16px}
+    #arrival button{min-height:46px;padding:0 28px;font:inherit;background:#c52d28;color:white;border:none;border-radius:32px;cursor:pointer}
+    #arrival.failed svg{animation:none}
+    @keyframes arrive{from{transform:translateY(3px) rotate(-8deg)}to{transform:translateY(-10px) rotate(8deg)}}
+    @media(prefers-reduced-motion:reduce){#arrival svg{animation:none}}
+  </style>
+  <link rel="preload" href="./style.css?v=72" as="style">
+  <link rel="preload" href="./sound.js?v=59" as="script">
 </head>
 <body>
   <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -127,7 +134,7 @@
         <svg class="rotate" viewBox="0 0 40 40" aria-hidden="true"><use href="#capsule"/></svg>
         <span id="cta" aria-live="polite">扭一下</span>
       </button>
-      <p class="caption" id="caption">集齐 6 只，解锁漫天烟花</p>
+      <p class="caption" id="caption">连续扭6次，解锁专属烟花秀</p>
       <button class="caption" id="sky-link" hidden><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#bloom"/></svg>去放烟花</button>
     </div>
   </main>
@@ -200,6 +207,12 @@
         </button>
       </div>
       <button id="party-again" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-8-7 18-3-7Z"/><path d="M11 14 21 3"/></svg>写祝福</button>
+      <button id="memory" type="button" aria-label="查看新年纪念卡和六羊合照">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6.5h3l1.7-2.7h6.6L17 6.5h3A2 2 0 0 1 22 8.5v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z"/>
+          <circle cx="12" cy="13" r="4.3"/>
+        </svg><span>纪念卡</span>
+      </button>
       <form id="bless-form" class="bless-form" hidden>
         <div class="bless-row">
           <textarea id="bless-input" class="bless-input" rows="1" maxlength="1024" enterkeyhint="send" aria-label="写一句 2027 祝福，最多 40 个字" aria-describedby="bless-hint remaining" placeholder="写一句新年祝福…" autocomplete="off"></textarea>
@@ -215,9 +228,87 @@
   <div id="poster-modal" hidden role="dialog" aria-modal="true" aria-label="长按保存好运签">
     <div class="poster-sheet">
       <button type="button" class="close" id="poster-close" aria-label="关闭预览"></button>
+      <div class="prints" role="group" aria-label="选择纪念图" hidden>
+        <button type="button" id="print-wish" aria-pressed="true">新年纪念卡</button>
+        <button type="button" id="print-group" aria-pressed="false">六羊合照</button>
+      </div>
       <img id="poster-img" alt="2027 新年好运签">
+      <label id="include-wish" hidden><input type="checkbox" checked>印上我刚发的祝福</label>
+      <a id="download" hidden>保存纪念卡</a>
       <p class="poster-tip">长按上方图片即可保存或转发给好友</p>
     </div>
   </div>
+  <div id="arrival" role="status" hidden>
+    <svg viewBox="0 0 40 40" aria-hidden="true">
+      <path fill="#fff3ca" d="M13 13c-3-1-6 0-7 4q0 3 4 4 0 9 10 9t10-9q4-1 4-4c-1-4-4-5-7-4q-7-8-14 0"/>
+      <ellipse cx="11" cy="18" rx="4" ry="2.6" fill="#ffb745"/><ellipse cx="29" cy="18" rx="4" ry="2.6" fill="#ffb745"/>
+      <circle cx="16" cy="20" r="1.5" fill="#791c14"/><circle cx="24" cy="20" r="1.5" fill="#791c14"/>
+      <path d="M18 24q2 2.6 4 0" fill="none" stroke="#791c14" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+    <p>小羊正抱着好运赶来…</p>
+    <button type="button" hidden>重新加载</button>
+  </div>
+  <noscript>请开启 JavaScript，再来扭一只好运咩。</noscript>
+  <script>
+  (()=>{
+    const notice=document.getElementById('arrival'),reload=notice.querySelector('button');
+    const slow=setTimeout(()=>{notice.hidden=false},1400);
+    reload.onclick=()=>location.reload();
+
+    // Start all downloads together. Only definitions run until the full set
+    // is ready, so a late script or a failed retry cannot start a second game.
+    function resource(url,kind,ready,existing){
+      function attempt(retry){
+        return new Promise((resolve,reject)=>{
+          const el=existing||document.createElement(kind);
+          const timer=setTimeout(()=>finish(false),7500);
+          function finish(ok){
+            clearTimeout(timer);
+            el.onload=el.onerror=null;
+            if(ok)resolve(el);
+            else{
+              if(!existing)el.remove();
+              reject(new Error(url));
+            }
+          }
+          el.onload=()=>finish(ready(el));
+          el.onerror=()=>finish(false);
+          const src=retry?url+(url.includes('?')?'&':'?')+'retry='+Date.now():url;
+          if(kind==='link'){el.rel='stylesheet';el.href=src}
+          else if(!existing||retry||!el.getAttribute('src'))el.src=src;
+          if(!existing)document.head.append(el);
+          if(existing&&el.complete)finish(ready(el));
+        });
+      }
+      return attempt(false).catch(()=>attempt(true));
+    }
+    function script(url,name){
+      return resource(url,'script',()=>!!window[name]).then(()=>window[name]);
+    }
+    const picture=el=>resource(el.getAttribute('src')||'./assets/cats.webp','img',img=>img.naturalWidth>0,el);
+    const audio=script('./sound.js?v=59','gameSound').catch(()=>null);
+    // Only fetch the group portrait renderer when someone opens a keepsake.
+    let art;
+    const getArt=()=>art||(art=script('./keepsake.js?v=72','luckyArt').catch(err=>{art=null;throw err}));
+    Promise.all([
+      picture(new Image()),picture(document.querySelector('.toy')),picture(document.querySelector('.logo')),
+      resource('./style.css?v=72','link',el=>!!el.sheet),
+      script('./capsules.js?v=67','toyEngine'),script('./festival.js?v=68','festivalActs'),
+      script('./wish-pool.js?v=70','createWishPool'),script('./sky.js?v=71','fireworkSky'),
+      script('./worker/moderation.js?v=70','blessingPolicy'),script('./app.js?v=72','startLuckyGame')
+    ]).then(([sprites])=>{
+      document.documentElement.style.setProperty('--cats','url("'+sprites.src+'")');
+      document.documentElement.classList.add('ready');
+      window.startLuckyGame(sprites,getArt,audio);
+      clearTimeout(slow);
+      notice.hidden=true;
+    }).catch(()=>{
+      clearTimeout(slow);
+      notice.classList.add('failed');
+      notice.querySelector('p').textContent='有些内容没加载好，请检查网络后重试';
+      notice.hidden=reload.hidden=false;
+    });
+  })();
+  </script>
 </body>
 </html>
