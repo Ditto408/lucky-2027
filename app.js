@@ -325,7 +325,6 @@
   function update(){
     const n=found.size;
     if(n>=5||unlockedParty){
-      sound?.prepareNight();
       const src=matchMedia('(max-aspect-ratio:1/1)').matches?'assets/night-tall.webp':'assets/night-wide.webp';
       if(nightClouds.getAttribute('src')!==src)nightClouds.src=src;
     }
@@ -743,6 +742,8 @@
     $('cta').textContent='转运中';
     haptic(18);
     sound?.turn();
+    // Give the night score the full six draws to load, even on slow links.
+    sound?.prepareNight();
     engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
