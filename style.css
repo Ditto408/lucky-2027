@@ -472,8 +472,24 @@ h1{line-height:1;font-size:0}
 #party-replay:hover svg,#party-replay:focus-visible svg{transform:rotate(-45deg)}
 @keyframes replay-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
 #party:not(.premiere) .party-sub p{animation:make-room .38s ease-out}
-#party.extended .mascot{transform-origin:50% 95%}
+#party.extended .mascot{transform-origin:center}
 #party.extended .mascot .kitten{animation-play-state:paused}
+.solo-sheep{
+  position:absolute;left:0;top:0;pointer-events:none;will-change:transform;
+  filter:drop-shadow(0 5px 6px #170a414f) drop-shadow(0 0 13px var(--aura));
+}
+.mascot.in-flight .kitten{opacity:0}
+.mascot.in-flight:before{
+  inset:4%;background:radial-gradient(ellipse,#fffcdf 1%,#ffe59b99 7%,#ffba5311 39%,transparent 70%);
+}
+.mascot.in-flight:after{
+  content:"";position:absolute;inset:29%;background:#fff3ba;
+  clip-path:polygon(50% 0,60% 38%,95% 50%,60% 62%,50% 100%,40% 62%,5% 50%,40% 38%);
+}
+#party.extended .sky-greeting.solo-line{
+  letter-spacing:.14em;padding-left:.14em;
+  text-shadow:0 2px 5px #080825,0 0 .32em #1a1049,0 0 .8em var(--flare);
+}
 #party.extended .party-sub p{animation:none}
 @media(max-height:565px) and (min-height:320px){
   #party.extended .party-sheep{display:flex}

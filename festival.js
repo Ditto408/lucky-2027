@@ -1,59 +1,64 @@
-// Extra movements for the 64-beat show. The sky owns the only clock and
-// animation loop. All positions are recomputed from beats and the visible field.
+// The score and the free-play sky share these effects and one animation clock.
 'use strict';
-function festivalActs({c,glow,party,sheep,greeting,pair,shell,shows,lights}){
+function festivalActs({c,glow,party,sheep,shows,lights}){
   const tau=2*Math.PI;
   const unit=t=>Math.max(0,Math.min(t,1));
+  const ease=t=>unit(t)**2*(3-2*unit(t));
   const gold='#ffb941',white='#fff4cf',mint='#54ffe2',pink='#ff689a';
   const wishes=['财运滚滚','夜夜好梦','好运连连','准点下班','爱有回音','万事胜意'];
-  const hint=party.querySelector('.party-sub span');
-  const original=hint.textContent;
-  hint.textContent=' · 点小羊助兴';
-  let width,field,origins,compact,cx,cy,radius,weight,centerShade,skyGlow;
+  const hint=party.querySelector('.party-sub span'),original=hint.textContent;
+  let width,field,origins,compact,short,cx,cy,radius,weight,centerShade,skyGlow;
+  let greeting,actor,lead=-1;
   const solos=[];
-  // Each solo launches from one sheep. Stagger the echoes on the opposite
-  // side so the name of the blessing remains framed by the central bloom.
-  for(let i=0;i<6;i++){
-    const at=17+i*4;
-    const solo=shell(at,.5,.42,.63,i,i);
-    const echo=shell(at+.75,.5,.23,.79,(i+2)%6);
-    const echo2=shell(at+1.65,.5,.66,.76,(i+3)%6);
-    const echo3=shell(at+2.55,.5,.65,.66,i%2?0:1);
-    solos.push({solo,echo,echo2,echo3});
+
+  function begin(line,pair,shell){
+    greeting=line;
+    hint.textContent=' · 点小羊助兴';
+    for(let i=0;i<6;i++){
+      const at=17+i*4;
+      // The sheep itself carries the fuse to the centre of the shell.
+      const solo=shell(at,.5,.37,.64,i,i,0);
+      const echo=shell(at+.64,.5,.24,.94,(i+2)%6);
+      const echo2=shell(at+1.35,.5,.53,.74,(i+3)%6);
+      const echo3=shell(at+2.3,.5,.65,.8,i%2?0:1);
+      solos.push({solo,echo,echo2,echo3});
+    }
+    pair(40.5,.15,.38,.94,1,1);
+    pair(42,.32,.24,.82,2,2,1);
+    pair(43,.08,.6,.7,3,3);
+    pair(44.5,.17,.21,.8,1,1);
+    pair(46,.38,.36,.87,2,4,2,1.5);
+    pair(47,.08,.52,.98,0,0);
+    pair(48,.26,.17,.9,4,2,0);
+    shell(49,.5,.33,1.17,6);
+    pair(50.5,.14,.38,.93,5,5);
+    pair(52,.27,.22,1.09,0,0,1);
+    pair(53,.06,.51,.8,4,2);
+    // Six fuses gather, then the colour travels from the centre outwards.
+    shell(56,.5,.37,.88,6,2,0);
+    pair(56.5,.32,.28,.8,1,4,1);
+    pair(57,.17,.36,.98,2,2,0);
+    pair(57.5,.055,.58,.7,5,5);
+    pair(58.5,.23,.17,.96,4,1,0);
+    pair(59.5,.1,.42,.92,0,0,2);
+    shell(60,.5,.35,1.26,6,3,1.45);
+    pair(60.5,.31,.18,.74,2,4,1);
+    pair(61,.15,.23,1.12,5,5,0);
+    pair(62,.22,.43,1.15,0,0,1,1.4);
+    pair(62.5,.09,.56,.86,2,4,0,1.4);
+    shell(63,.5,.34,1.5,6,2,1.75);
+    shell(63,.5,.34,.98,5,3,1.75);
   }
-  // A cool interlude, rising lanterns, and a six-way launch into the finale.
-  pair(40.5,.15,.38,.94,1,1);
-  pair(42,.32,.24,.82,2,2,1);
-  pair(43,.08,.6,.7,3,3);
-  pair(44.5,.17,.21,.8,1,1);
-  pair(46,.38,.36,.87,2,4,2,1.5);
-  pair(47,.08,.52,.98,0,0);
-  pair(48,.26,.17,.9,4,4,0);
-  shell(49,.5,.33,1.17,6);
-  pair(50.5,.14,.38,.93,5,5);
-  pair(52,.27,.22,1.09,0,0,1);
-  pair(53,.06,.51,.8,4,4);
-  for(let i=0;i<6;i++)shell(55,.5,.42,.5,i,i,1.5+(i%3)*.22);
-  pair(56,.11,.28,1.02,0,0,0,1.3);
-  pair(57,.2,.72,.7,2,4);
-  pair(58,.25,.14,.9,5,5,1);
-  pair(59,.06,.45,.74,1,1);
-  pair(60,.13,.63,1.12,6,6,2);
-  pair(60,.29,.2,.8,4,2,1);
-  pair(61,.18,.32,1.12,5,5,0);
-  pair(62,.31,.29,1.23,0,0,1,1.4);
-  pair(62.5,.09,.64,.9,2,4,0,1.4);
-  shell(63,.5,.42,1.54,6,2,1.75);
-  shell(63,.5,.42,.94,5,3,1.75);
 
   function layout(w,area,anchors,small){
     width=w;field=area;origins=anchors;compact=small;
-    cx=w*.5;cy=area.y+area.height*.42;
-    radius=Math.min(w*.396,area.height*.355,400);
-    weight=Math.min(1.9,Math.max(.68,radius/163));
+    short=area.height<245&&w>area.height*2;
+    cx=w*.5;cy=area.y+area.height*(short ? .44:w<area.height ? .405:.37);
+    radius=Math.max(1,Math.min(w*(short ? .136:.396),area.height*(short ? .51:.338),400));
+    weight=Math.min(1.9,Math.max(.72,radius/155));
     centerShade=c.createRadialGradient(0,0,0,0,0,1);
-    centerShade.addColorStop(0,'#080c32ef');
-    centerShade.addColorStop(.55,'#0b1038ad');
+    centerShade.addColorStop(0,'#080c32ed');
+    centerShade.addColorStop(.55,'#0b1038ab');
     centerShade.addColorStop(1,'#11144800');
     skyGlow=c.createLinearGradient(0,0,0,area.y+area.height);
     skyGlow.addColorStop(0,'#001d50');
@@ -62,36 +67,99 @@ function festivalActs({c,glow,party,sheep,greeting,pair,shell,shows,lights}){
     const wide=w>area.height*1.5;
     for(const [i,{solo,echo,echo2,echo3}] of solos.entries()){
       const side=i%2?1:-1;
-      solo.x=.5+side*(wide ? .11:0);
-      echo.x=.5-side*(wide ? .22:.37);
-      echo2.x=.5+side*(wide ? .38:.4);
-      echo.y=wide ? .33:.13;
-      echo2.y=wide ? .59:.75;
-      echo3.x=.5-side*(wide ? .32:.34);
-      echo3.y=wide ? .65:.74;
+      solo.y=(cy-area.y)/Math.max(1,area.height);
+      solo.x=.5+side*(short ? .123:wide ? .07:0);
+      echo.x=.5-side*(short ? .33:wide ? .23:.38);
+      echo2.x=.5+side*(wide ? .36:.41);
+      echo.y=wide ? .34:.12;
+      echo2.y=wide ? .43:.62;
+      echo3.x=.5-side*(wide ? .36:.38);
+      echo3.y=wide ? .62:.76;
     }
   }
 
-  // Launch, land, answer the neighbour and take a bow. Translate the whole
-  // mascot about its feet. The illuminated launch site stays on the ground.
   const lift=t=>t>0&&t<1?4*t*(1-t):0;
   function motion(i,b){
-    const t=b-16-i*4;
-    if(b<40)return lift(t/1.02)+.48*lift((t-1.08)/.72);
-    if(b<48)return .7*lift((b-40-i*.44)/1.25)+.55*lift((b-44-(5-i)*.4)/1.24);
-    if(b<54)return .46*lift((b-48-i*.6)/1.8);
-    return .9*lift((b-54-Math.min(i,5-i)*.22)/1.1)+.76*lift((b-58-i*.36)/.94)
-      +lift((b-61.35)/1.12)+.45*lift((b-62.6)/.85);
+    if(b<40)return .72*lift(((b-16)%4-1.35-Math.abs(i-Math.floor((b-16)/4))*.17)/.93);
+    if(b<48)return 1.45*lift((b-40-i*.42)/1.56)+1.22*lift((b-44-(5-i)*.4)/1.45);
+    if(b<54)return .86*lift((b-48-i*.6)/1.95);
+    return 1.12*lift((b-54-Math.min(i,5-i)*.25)/1.41)+.76*lift((b-56.7-i*.36)/1.12);
+  }
+  function chorus(i,b){
+    const order=Math.min(i,5-i);
+    const amount=ease((b-59.2-order*.18)/1.36)*ease((63.95-b)/1.14);
+    const home=origins[i],space=short?width*.72:Math.min(width*.93,field.height*1.92);
+    const size=Math.min(space/6.3,home.size*1.55);
+    const x=(cx+space*(i-2.5)/6-home.x)*amount;
+    const y=amount*(home.y-field.y-field.height*(.87-order*.087+.022*Math.sin(b*4+i)));
+    return {x,y,scale:1+amount*(size/home.size-1),amount};
   }
   function dance(b){
     for(let i=0;i<sheep.length;i++){
       const hop=motion(i,b),dir=i<3?1:-1;
-      const sway=Math.sin(Math.PI*b/2-i*.74);
-      const bow=lift((b-52.7)/1.17);
-      const tilt=sway*(b>=40&&b<54?7:3)+dir*(bow*15-hop*12);
-      sheep[i].style.transform='translate('+sway*4+'%,'+(-hop*48+bow*6)+'%) rotate('+tilt+'deg)';
+      const sway=Math.sin(Math.PI*b/2-i*.74),bow=lift((b-52.7)/1.17);
+      const {x,y,scale,amount}=chorus(i,b);
+      const tilt=sway*(b>=40?9:4)+dir*(bow*20-hop*13+amount*7);
+      const home=origins[i];
+      const angle=Math.abs(tilt)*tau/360;
+      const edge=home.size*scale*.5*(Math.sin(angle)+Math.cos(angle))+2;
+      const dx=Math.min(width-edge-home.x,Math.max(edge-home.x,x+home.size*sway*.04));
+      sheep[i].style.transform='translate('+dx+'px,'+(-y)+'px) translateY('+(-hop*61+bow*8)+'%) rotate('+tilt+'deg) scale('+scale+')';
     }
   }
+
+  // A single full-resolution sprite travels from its actual button. The
+  // button stays in the layout so the row doesn't shuffle as each sheep flies.
+  function land(){
+    if(!actor)return;
+    sheep[lead].classList.remove('in-flight');
+    actor.remove();actor=null;lead=-1;
+  }
+  function soloist(i,t,x,y,r,lean){
+    if(lead!==i){
+      land();
+      lead=i;
+      actor=sheep[i].querySelector('.kitten').cloneNode(false);
+      actor.classList.add('solo-sheep');
+      actor.style.setProperty('--aura',shows[i].colors[0]+'85');
+      party.append(actor);
+      sheep[i].classList.add('in-flight');
+    }
+    const home=origins[i],side=i%2?1:-1;
+    const u=unit(t/.96),v=unit((t-3.27)/.73);
+    const travel=1-(1-u)**2.45-v*v;
+    const beat=t-1;
+    // Bank into the arc, hover for the downbeat and spring back to the clouds.
+    const sway=[.045,.095,.13,.15,.055,.065][i]*Math.sin(beat*[4,2,3,3.6,3,5][i]);
+    const bob=[.1,.036,.08,.06,.055,.12][i]*Math.sin(beat*[5,2.2,3.6,3.3,4,5.6][i]);
+    const tilt=[-10,6,-14,16,9,13][i]*Math.sin(beat*3.6);
+    const pos=home.x+(x-home.x)*travel+r*(sway*travel+side*.28*(lift(u)-lift(v)));
+    const py=home.y+(y-home.y)*travel-r*(bob*travel+.29*lift(u)+.2*lift(v));
+    const target=r*(1.04+.12*lift(beat*1.7)+.05*Math.cos(beat*4));
+    const size=home.size+(target-home.size)*travel;
+    const rot=side*24*(lift(u)-lift(v))+tilt*travel;
+    const angle=Math.abs(rot)*tau/360;
+    const edge=size*.5*(Math.sin(angle)+Math.cos(angle))+1;
+    const px=Math.max(edge,Math.min(width-edge,pos));
+    const span=(r*1.2)+'px';
+    if(actor.style.width!==span)actor.style.width=span;
+    actor.style.transform='translate3d('+(px-r*.6)+'px,'+(py-r*.6)+'px,0) rotate('+rot+'deg) scale('+size/(r*1.2)+')';
+    const tone=shows[i].colors[0];
+    light(px,py,size*1.19,tone,travel*.52);
+    for(let n=0;n<(lean?18:32);n++){
+      const a=n*2.4+t*1.2,d=size*(.52+.17*Math.cos(n+t*4));
+      spark(px+Math.cos(a)*d,py+Math.sin(a)*d,weight*(1.35+.48*Math.cos(n)),
+        n%2?gold:tone,travel*(.65+.35*Math.sin(n*6+t*9)),n%7===0);
+    }
+    // A comet tail follows the takeoff rather than a separate parallel rocket.
+    if(u<1)for(let j=1;j<=28;j++){
+      const q=Math.max(0,u-j*.014),a=1-(1-q)**2.45;
+      const dx=home.x+(x-home.x)*a+r*side*.28*lift(q);
+      const dy=home.y+(y-home.y)*a-r*.29*lift(q);
+      spark(dx+Math.sin(j*7)*j*.35,dy,weight*(3-j*.078),tone,(1-j/29)*unit(q*5));
+    }
+  }
+
   function light(x,y,r,tint,alpha){
     c.globalAlpha=unit(alpha);
     c.drawImage(glow(tint),x-r,y-r,2*r,2*r);
@@ -122,13 +190,12 @@ function festivalActs({c,glow,party,sheep,greeting,pair,shell,shows,lights}){
   }
   // One family of timed shells, six distinct trajectories. Particles fly
   // outwards, slow under drag and leave the outline as falling embers.
-  function signature(b,lean){
-    const index=Math.floor((b-16)/4),age=b-17-index*4;
-    if(age<=0)return;
-    const x=width*solos[index].solo.x,y=cy;
+  function signature(index,age,x,y,size,lean){
+    if(age<=0||age>=3||size<=0)return;
+    const weight=Math.max(.56,Math.min(1.9,size/148));
     const glowIn=unit(age*3.6),fade=glowIn*unit((3-age)*1.6);
     const fall=unit(age-1.88)**2;
-    const R=radius*(1-Math.exp(-3.35*age));
+    const R=size*(1-Math.exp(-3.35*age));
     const turn=age*.26;
     const petals=index===0||index===5;
     const count=petals?(lean?192:compact?304:400):(lean?112:compact?160:240);
@@ -189,10 +256,10 @@ function festivalActs({c,glow,party,sheep,greeting,pair,shell,shows,lights}){
       }
     }
     if(index===1){
-      for(let i=0;i<46;i++){
-        const a=i/45*Math.PI;
-        bead(.76-Math.sin(a)*.36,-.67+Math.cos(a)*.28,i,white,1.25);
-        bead(.76-Math.sin(a)*.21,-.67+Math.cos(a)*.28,i,gold,.88);
+      for(let i=0;i<32;i++){
+        const a=i/31*Math.PI;
+        bead(.76-Math.sin(a)*.36,-.67+Math.cos(a)*.28,i,white,.87);
+        bead(.76-Math.sin(a)*.21,-.67+Math.cos(a)*.28,i,gold,.68);
       }
     }
     if(index===2||index===3){
@@ -206,8 +273,8 @@ function festivalActs({c,glow,party,sheep,greeting,pair,shell,shows,lights}){
   }
 
   // Cool, diagonal trails, then two answering comets thread a figure eight.
-  function starRiver(b,lean){
-    const age=b-39,fade=unit(age*.65)*unit((49-b)*.65);
+  function starRiver(b,lean,soft=false){
+    const age=b-39,fade=(soft ? .52:1)*unit(age*.65)*unit((49-b)*.65);
     if(!fade)return;
     const H=field.height;
     c.fillStyle=skyGlow;c.globalAlpha=.73*fade;c.fillRect(0,0,width,field.y+H);
@@ -255,16 +322,16 @@ function festivalActs({c,glow,party,sheep,greeting,pair,shell,shows,lights}){
     return lamp;
   }
   const lantern=lanternLight();
-  function lanterns(b,lean){
+  function lanterns(b,lean,soft=false){
     if(b<45||b>59)return;
     const count=lean?27:compact?42:72;
-    const fade=unit((59-b)*.34);
+    const fade=(soft ? .69:1)*unit((59-b)*.34);
     for(let i=0;i<count;i++){
       const t=(b-45-i%8*.74)/(9+(i%9)*.65);
       if(t<0||t>1)continue;
       const side=i%2?1:-1;
       const wave=Math.sin(t*5.3+i*3.8);
-      const x=cx+side*width*(.04+.44*((i*.618)%1)+wave*.034);
+      const x=cx+side*width*((soft ? .21:.04)+(soft ? .27:.44)*((i*.618)%1)+wave*.034);
       const y=field.y+field.height*(1.08-t*1.2);
       const r=weight*(10+41*(i/count)**3);
       c.save();
@@ -274,91 +341,154 @@ function festivalActs({c,glow,party,sheep,greeting,pair,shell,shows,lights}){
       c.restore();
     }
   }
+  // A closing canopy. Six coloured fuses blossom into two waves of
+  // incandescent trails. The older wave rains down as the next opens.
+  function canopy(b,lean){
+    const H=field.height;
+    if(b<54)return;
+    const ry=H*.37;
+    for(let i=0;i<6;i++){
+      const p=unit((b-54-i*.06)/1.69);
+      if(!p||p===1)continue;
+      const start=origins[i],tone=shows[i].colors[0];
+      for(let j=0;j<30;j++){
+        const t=Math.max(0,p-j*.016);
+        const x=start.x+(cx-start.x)*t+width*.15*Math.sin(t*Math.PI)*(i%2?1:-1);
+        const y=start.y+(field.y+ry-start.y)*(1-(1-t)**1.8);
+        spark(x,y,weight*(3.1-j*.092),tone,(1-j/30)*unit(t*8),!j);
+      }
+    }
+    for(const at of [56,60]){
+      const age=b-at;
+      if(age<0||age>6)continue;
+      const big=at===60;
+      const fade=unit((6-age)*.64);
+      const R=Math.min(width*(big ? .53:.4),H*(big ? .83:.61));
+      const y=field.y+H*(big ? .35:.37);
+      const count=short?44:lean?72:compact?102:164;
+      light(cx,y,Math.min(R,width*.5),big?'#ff7d42':'#ff4d86',.8*unit(1-age));
+      for(let i=0;i<count;i++){
+        const a=tau*(i+.16*Math.cos(i*22))/count;
+        const speed=.73+.24*Math.sin(i*78.63);
+        const dx=R*Math.cos(a)*speed;
+        const dy=Math.min(R,H*.43)*Math.sin(a)*speed;
+        const phase=i*4.21;
+        const fall=H*(.014+.008*Math.sin(i*18.7));
+        const tint=i%4===0?(big?'#fff1c0':'#ba99ff'):big?'#ffb048':'#ff7c64';
+        const span=Math.min(age,.53+age*.32);
+        const parts=lean?5:9;
+        c.strokeStyle=tint;
+        c.lineWidth=weight*(.71+.21*Math.sin(phase));
+        c.beginPath();
+        for(let j=0;j<=parts;j++){
+          const t=age-span*j/parts;
+          const distance=1-Math.exp(-t*1.42);
+          const x=cx+dx*distance+Math.sin(phase+t*2)*t*t*weight*.41;
+          const py=y+dy*distance+fall*t*t;
+          c.lineTo(x,py);
+          if(j===0){
+            const flicker=.66+.34*Math.sin(phase+b*14);
+            const jewel=i%4===0?mint:i%4===1?pink:i%4===2?'#88afff':gold;
+            spark(x,py,weight*1.75,age>1.15?jewel:tint,flicker*fade,i%11===0);
+            // Secondary stars break off and open into small coloured florets.
+            const dt=age-1.11-.36*Math.cos(phase);
+            if(i%7===0&&dt>0&&dt<1.9){
+              const size=radius*.27*(1-Math.exp(-dt*2.8));
+              for(let k=0;k<12;k++){
+                const ang=k*tau/12+phase;
+                spark(x+size*Math.cos(ang),py+size*Math.sin(ang)+dt*dt*5,
+                  1.23*weight,jewel,fade*unit((1.9-dt)*1.2),k===0);
+              }
+            }
+          }else if(j%2){
+            c.globalAlpha=fade*(1-j/parts)*(.5+.5*Math.cos(j*34+phase+t*23));
+            c.fillStyle=white;c.fillRect(x+Math.sin(phase+j)*2,py,weight*1.4,weight*1.8);
+          }
+        }
+        c.globalAlpha=fade*(.45+.19*Math.cos(phase+age*3))*unit(1.64-age*.23);
+        c.stroke();
+      }
+    }
+    for(let i=0;i<6;i++){
+      const {x,y,amount}=chorus(i,b);
+      if(amount)light(origins[i].x+x,origins[i].y-y,origins[i].size*1.58,lights[i],amount*.95);
+    }
+  }
   function background(b,lean){
     c.save();
     footlights(b);
     starRiver(b,lean);
     lanterns(b,lean);
+    canopy(b,lean);
     c.restore();
   }
 
-  // The finale uses one sampled calligraphic glyph. Six showers spiral
-  // in, gather on the strokes, then fall away when the last shells fire.
-  const stamp=document.createElement('canvas');
-  stamp.width=stamp.height=256;
-  const brush=stamp.getContext('2d');
-  brush.font='bold 216px KaiTi, "Kaiti SC", STKaiti, Lucky, serif';
-  brush.textAlign='center';brush.textBaseline='middle';brush.fillStyle='#ffac31';
-  brush.fillText('福',128,132);
-  const mask=brush.getImageData(0,0,256,256).data,embers=[];
-  for(let y=2;y<256;y+=4)for(let x=2;x<256;x+=4){
-    if(mask[(y*256+x)*4+3]<90)continue;
-    const a=embers.length%6*tau/6;
-    embers.push({x:(x-128)/256,y:(y-128)/256,a,delay:Math.random()*.42,
-      phase:Math.random()*tau,speed:.5+Math.random()});
-  }
   function shade(x,y,rx,ry,opacity){
     c.save();c.globalAlpha=opacity;c.fillStyle=centerShade;
     c.translate(x,y);c.scale(rx,ry);c.fillRect(-1,-1,2,2);c.restore();
   }
-  function fortune(b,lean){
-    const fade=unit((b-54.5)*.7)*unit((63-b)*.9);
-    const span=radius*1.54;
-    shade(cx,cy,span*.82,span*.76,fade);
-    c.globalAlpha=unit(b-55.9)*unit(62-b)*.58;
-    c.drawImage(stamp,cx-span*.5,cy-span*.5,span,span);
-    c.globalCompositeOperation='lighter';
-    // A rotating halo of fine gold rays frames the calligraphy.
-    const arc=unit((b-55.4)*.8)*unit(62.2-b);
-    if(arc>0){
-      const count=lean?72:144;
-      for(let i=0;i<count;i++){
-        const a=tau*i/count+(b-56)*.115;
-        const dx=Math.cos(a)*span,dy=Math.sin(a)*span;
-        const inner=.55,outer=inner+arc*(.1+.058*Math.cos(12*a)+.036*Math.cos(i*3));
-        const intensity=.57+.43*Math.sin(b*5+i*.6);
-        c.strokeStyle=gold;c.lineWidth=weight*.86;c.globalAlpha=arc*intensity*.66;
-        c.beginPath();c.moveTo(cx+dx*inner,cy+dy*inner);c.lineTo(cx+dx*outer,cy+dy*outer);c.stroke();
-        spark(cx+dx*outer,cy+dy*outer,weight*1.18,i%4?gold:white,intensity*arc,i%12===0);
-      }
-    }
-    for(let i=0;i<embers.length;i+=lean?2:1){
-      const p=embers[i];
-      const t=unit((b-54.5-p.delay)/1.85);
-      const sweep=(1-t)**2,fall=unit((b-61-p.delay)/1.65)**2;
-      const a=p.a+sweep*3.5+p.phase*.055;
-      const x=cx+span*(p.x*(1-sweep)+Math.cos(a)*sweep*.96+fall*.33*Math.cos(p.phase));
-      const y=cy+span*(p.y*(1-sweep)+Math.sin(a)*sweep*.77+fall*p.speed*.66);
-      const twinkle=.5+.5*Math.sin(p.phase+b*6);
-      const size=Math.max(.36,span/256)*(.74+twinkle*.78)*(lean?1.24:1);
-      const tint=t<.45?shows[i%6].colors[0]:i%4?gold:'#ff6032';
-      spark(x,y,size,tint,fade*(.4+.54*twinkle),twinkle>.95&&i%8===0);
-    }
-  }
   function foreground(b,lean){
+    if(b>=40){
+      greeting.style.opacity=0;land();return;
+    }
+    const i=Math.floor((b-16)/4),t=b-16-i*4;
+    const x=solos[i].solo.x*width;
+    const textX=short?width-x:x;
+    const textY=short?cy:cy+radius*1.13;
+    const fontSize=Math.max(14,Math.min(52,radius*(short ? .32:.226)));
+    const alpha=ease((t-.91)*2.75)*ease((3.32-t)*2.65);
+    c.save();c.globalCompositeOperation='lighter';
+    signature(i,t-1,x,cy,radius,lean);
+    soloist(i,t,x,cy,radius,lean);
+    for(const side of [-1,1]){
+      const offset=fontSize*(2.86+.34*alpha);
+      spark(textX+side*offset,textY,weight*(1.66+.47*Math.sin(t*6)),lights[i],alpha,true);
+    }
+    c.restore();
+    if(greeting.textContent!==wishes[i]){
+      greeting.classList.add('solo-line');
+      greeting.textContent=wishes[i];greeting.style.color=lights[i];
+      greeting.style.setProperty('--flare',shows[i].colors[0]);
+    }
+    greeting.style.left=(textX-field.x)+'px';
+    greeting.style.top=(textY-field.y)+'px';
+    greeting.style.fontSize=fontSize+'px';
+    greeting.style.opacity=alpha;
+    greeting.style.transform='translate(-50%,-50%) scale('+(.83+.17*alpha)+')';
+  }
+
+  // Keep the ordinary sky alive in quieter waves between wishes.
+  function night(b,lean){
     c.save();
-    if(b<40){
-      const i=Math.floor((b-16)/4);
-      const t=b-17-i*4,x=solos[i].solo.x*width;
-      const alpha=unit(t*2.8)*unit((2.9-t)*2.2);
-      c.globalCompositeOperation='lighter';
-      signature(b,lean);
+    if(b<14)lanterns(45+b,lean,true);
+    if(b>19&&b<29)starRiver(39+b-19,lean,true);
+    c.restore();
+  }
+  function wish(item,t,lift,lean){
+    if(!item.pattern||item.node.hidden)return;
+    c.save();c.globalCompositeOperation='lighter';
+    if(item.solo){
+      const r=radius*.94;
+      // Reprise the clicked sheep's entrance above its own full-length wish.
+      const stay=item.life-.46;
+      const stageTime=t<0?unit(1+t/.49):1+2.27*unit(t/stay)+.73*unit((t-stay)/.46);
+      const y=field.y+field.height*.34;
+      signature(item.id,stageTime-1,cx,y,r,lean);
+      soloist(item.id,stageTime,cx,y,r,lean);
+    }else if(t<2.38){
+      const r=Math.min(item.radius*1.14,field.height*(item.featured ? .45:.275));
+      const age=t*1.26+.04;
+      signature(item.id,age,item.x,item.y-lift,r,lean);
       c.globalCompositeOperation='source-over';
-      shade(x,cy,radius*.91,radius*.53,alpha);
-      if(greeting.textContent!==wishes[i]){
-        greeting.textContent=wishes[i];greeting.style.color=lights[i];
-      }
-      greeting.style.left=(x-field.x)+'px';
-      greeting.style.top=(cy-field.y)+'px';
-      greeting.style.fontSize=Math.max(15,radius*.227)+'px';
-      greeting.style.opacity=alpha;
-      greeting.style.transform='translate(-50%,-50%) scale('+(.85+.15*alpha)+')';
-    }else{
-      greeting.style.opacity=0;
-      if(b>54.5&&b<63)fortune(b,lean);
+      shade(item.x,item.y-lift,item.width*.8+20,item.height*1.2+12,
+        .54*unit((t-.08)*4)*unit(3-age));
     }
     c.restore();
   }
-  function finish(){hint.textContent=original}
-  return {layout,dance,background,foreground,finish};
+  function finish(){
+    land();
+    solos.length=0;greeting=null;
+    hint.textContent=original;
+  }
+  return {begin,layout,dance,background,foreground,night,wish,land,finish};
 }

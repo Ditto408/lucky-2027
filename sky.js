@@ -9,6 +9,7 @@ function fireworkSky(canvas,field,sound){
   const unit=v=>clamp(v,0,1);
   const pick=list=>list[Math.floor(Math.random()*list.length)];
   const tau=Math.PI*2;
+  const seconds=60/108;
   const gold='#ffce61',ivory='#fff9d0',rose='#ff7599';
   const shows=[
     {type:'brocade',colors:[gold,ivory,'#ff983e']},
@@ -26,6 +27,7 @@ function fireworkSky(canvas,field,sound){
   const wishes=[],rain=[];
   let pool=[],personal=[],cursor=0,untilReplay=8;
   let premiere=null,lightLoad=false,showDigits,showMessage;
+  let stage,sheep,origins=[],freeSince=0,nightWillows;
   const rockets=[],blooms=[],stars=[],meteors=[];
   const textures=new Map();
 
@@ -64,7 +66,16 @@ function fireworkSky(canvas,field,sound){
     const count=across?3:fitsPair?2:1;
     const stacked=count===2&&height>=260&&width<height*1.65;
     area={width,height,x:rect.left-origin.left,y:rect.top-origin.top,count,stacked};
-    premiere?.layout(origin);
+    // Measure the buttons at rest even during a jump or a rotation.
+    const card=sheep[0]?.offsetParent?.getBoundingClientRect();
+    origins=sheep.map((el,i)=>{
+      const size=el.offsetWidth;
+      return size&&card?
+        {x:card.left+el.offsetLeft+size/2-origin.left,y:card.top+el.offsetTop+size*.52-origin.top,size}:
+        {x:w*(i+.5)/6,y:area.y+area.height,size:44};
+    });
+    stage?.layout(w,area,origins,small);
+    premiere?.layout();
     for(const item of [...wishes]){
       if(item.slot>=count)removeWish(item);
       else position(item);
@@ -140,9 +151,10 @@ function fireworkSky(canvas,field,sound){
     if(node.offsetHeight>room)node.style.fontSize=Math.max(13,Math.floor(fs*room/node.offsetHeight))+'px';
     const textWidth=node.offsetWidth,textHeight=node.offsetHeight;
     const padX=textWidth*.5+5,padY=textHeight*.5+4;
-    const rise=clamp((band-2*padY)*.35,0,featured?46:35);
+    item.solo=item.fromSheep&&height>=210&&height*.35>2*padY;
+    const rise=clamp((band-2*padY)*.35,0,item.solo?Math.min(17,height*.04):featured?46:35);
     const u=!single&&stacked?(top ? 0.36 : 0.64):.5;
-    const v=single ? 0.49 : top ? 0.54 : split ? 0.42 : left ? 0.6 : 0.4;
+    const v=item.solo ? .79 : single ? .49 : top ? .54 : split ? .42 : left ? .6 : .4;
     const x=clamp(aim?aim.x*width:x0+range*(u+item.jitter),x0+padX,x1-padX);
     const y=clamp(aim?aim.y*height:y0+band*v+rise*.45,y0+padY+rise,y1-padY);
     // Follow the field even in the interval before ResizeObserver runs.
@@ -154,13 +166,14 @@ function fireworkSky(canvas,field,sound){
     item.radius=Math.min(radius()*(featured?1.33:1.03),height*.48,range*.56);
   }
   function removeWish(item){
+    if(item.fromSheep)stage?.land();
     item.node.remove();
     wishes.splice(wishes.indexOf(item),1);
   }
   function clearWishes(){
     for(const item of [...wishes])removeWish(item);
   }
-  function addWish(slot,id,text,label='',aim=null){
+  function addWish(slot,id,text,label='',aim=null,fromSheep=false){
     const featured=!!label;
     const node=document.createElement('span');
     node.className=featured?'sky-wish featured':'sky-wish';
@@ -201,7 +214,8 @@ function fireworkSky(canvas,field,sound){
       }else line.textContent=text;
     }
     node.append(line);field.append(node);
-    const item={slot,node,glyphs,text,length,featured,id,aim,born:null,
+    const item={slot,node,glyphs,text,length,featured,id,aim,born:null,fromSheep,
+      pattern:featured||!!aim||!wishes.some(a=>a.pattern),
       life:featured?4.65:length>12?3.95:3.55,jitter:featured?0:rand(-.095,.095)};
     wishes.push(item);
     position(item);
@@ -254,12 +268,14 @@ function fireworkSky(canvas,field,sound){
   function floatWishes(){
     for(let j=wishes.length-1;j>=0;j--){
       const item=wishes[j];
+      if(item.fromSheep&&!item.solo)stage?.land();
       if(item.born===null)continue;
       const {node,glyphs,life,rise}=item;
       const t=time-item.born,p=t/life;
       if(p>=1){removeWish(item);continue}
       const enter=unit((t-.06)/.49),fade=unit((life-t)/.68);
       const lift=rise*(.59*p+.41*(1-(1-p)**3));
+      stage?.wish(item,t,lift,lightLoad);
       paintEmbers(item,t,lift,fade);
       const zoom=1-.48*(1-enter)**3;
       node.style.opacity=unit((t-.06)/.23)*fade;
@@ -650,12 +666,48 @@ function fireworkSky(canvas,field,sound){
     return streams;
   }
 
+  function drawWillows(at,streams,soft=false){
+    if(at<2||at>9.6)return;
+    const radius=Math.min(w*.4,area.height*.41);
+    const unitSize=clamp(radius/160,.72,1.7);
+    for(let i=0;i<streams.length;i+=soft?3:lightLoad||area.height<245?2:1){
+      const p=streams[i],t=(at-p.at)*seconds;
+      if(t<0||t>=3)continue;
+      const x=w*(.5+p.side*(soft ? .36:.31)),y=area.y+area.height*(p.side ? .47:.31);
+      const r=radius*(soft ? (p.side ? .59:.84):p.side ? .79:1.17);
+      const alpha=(soft ? .55:1)*unit((3-t)*.82)*(.75+.25*Math.sin(t*14+p.phase));
+      const trail=p.warm?'#ffac3c':ivory;
+      c.strokeStyle=trail;c.fillStyle=ivory;
+      c.globalAlpha=.76*alpha;c.lineWidth=unitSize*(1.15-t*.19);
+      c.beginPath();
+      const segments=lightLoad?5:9;
+      for(let k=0;k<=segments;k++){
+        const u=Math.max(0,t-k*.79/segments);
+        const reach=1-Math.exp(-u*2.25);
+        const px=x+r*(p.dx*reach+.009*u*u);
+        const py=y+r*(p.fall*u*u*.21-p.dy*reach);
+        c.lineTo(px,py);
+        if(k===0){
+          const s=unitSize*7.4;
+          c.drawImage(glow(trail),px-s,py-s,s*2,s*2);
+          c.fillRect(px-unitSize*.6,py-unitSize*.6,unitSize*1.2,unitSize*1.2);
+        }else if(Math.cos(k*9+t*29+p.phase)>.1){
+          c.fillRect(px+Math.sin(k*p.phase)*unitSize*1.7,py,unitSize*1.28,unitSize*1.7);
+          if(!lightLoad&&k%3===1){
+            const s=unitSize*4.5;
+            c.drawImage(glow(gold),px-s,py-s,s*2,s*2);
+          }
+        }
+      }
+      c.stroke();
+    }
+  }
+
   // The original four bars open both shows. The full performance runs
   // for one 64-beat loop of the night track.
   // Normalised shell positions live inside the clear sky, not the viewport.
   function fireworksShow(classic){
     const party=field.parentElement;
-    const sheep=Array.from(party.querySelectorAll('.mascot'));
     for(const el of sheep)el.classList.remove('cheering');
     const greeting=document.createElement('span');
     greeting.className='sky-greeting';
@@ -664,8 +716,7 @@ function fireworkSky(canvas,field,sound){
     field.append(greeting);
     party.classList.add('premiere');
     field.setAttribute('aria-label','六只小羊齐放烟花，羊年大吉，2027 新年快乐，点击放烟花');
-    const seconds=60/108;
-    let beat=-.08,origins=[],size=0,dim,shade,slowFrames=0;
+    let beat=-.08,size=0,dim,shade,slowFrames=0;
     // Keep the sampled lettering between plays. Only the shells and
     // falling streams need new trajectories on a replay.
     const points=showDigits||(showDigits=yearSparks());
@@ -718,21 +769,16 @@ function fireworkSky(canvas,field,sound){
     shell(15,.5,.42,1.38,6,2,2);
     shell(15,.5,.42,.82,5,3,2);
 
-    const festival=classic?null:window.festivalActs?.({c,glow,party,sheep,greeting,pair,shell,shows,lights});
+    const festival=classic?null:stage;
+    festival?.begin(greeting,pair,shell);
     const duration=festival?64:16;
     const progress=party.querySelector('#show-progress');
     let progressStep=-1;
     if(festival)party.classList.add('extended');
 
-    function layout(origin){
+    function layout(){
       if(!streams)streams=goldenWillows();
-      origins=sheep.map((el,i)=>{
-        const rect=el.getBoundingClientRect();
-        return rect.width?{x:rect.left+rect.width/2-origin.left,y:rect.top+rect.height*.52-origin.top}:
-          {x:w*(i+.5)/6,y:area.y+area.height};
-      });
       size=Math.min(area.width*.92,area.height*1.08,w*.82);
-      festival?.layout(w,area,origins,small);
       let digit=0;
       for(const a of cues){
         if(a.at===8&&a.id===0)a.x=.5+(digit++-1.5)*size/(4*w);
@@ -780,13 +826,13 @@ function fireworkSky(canvas,field,sound){
         const launch=2-Math.min(i,5-i);
         const p=unit((beat-launch)/.86)+unit((beat-10.6)/1.1)+unit((beat-13)/.84);
         const hop=Math.abs(Math.sin(p*Math.PI));
-        sheep[i].style.transform=hop<.01?'':'translateY('+(-hop*31)+'%) rotate('+(i<3?-1:1)*hop*8+'deg)';
+        sheep[i].style.transform=hop<.01?'':'translateY('+(-hop*(festival?68:31))+'%) rotate('+(i<3?-1:1)*hop*8+'deg)';
       }
       return true;
     }
     function trails(){
       if(beat>=16)festival.background(beat,lightLoad);
-      drawWillows();
+      drawWillows(beat>54?beat-54:beat,streams);
       for(const a of cues){
         const age=beat-a.at+a.flight;
         if(a.at===0||age<0||age>=a.flight)continue;
@@ -829,42 +875,6 @@ function fireworkSky(canvas,field,sound){
             }
           }
         }
-      }
-    }
-    function drawWillows(){
-      if(beat<2||beat>9.6)return;
-      const radius=Math.min(w*.4,area.height*.41);
-      const unitSize=clamp(radius/160,.72,1.7);
-      for(let i=0;i<streams.length;i+=lightLoad?2:1){
-        const p=streams[i],t=(beat-p.at)*seconds;
-        if(t<0||t>=3)continue;
-        const x=w*(.5+p.side*.31),y=area.y+area.height*(p.side ? .47:.31);
-        const r=radius*(p.side ? .79:1.17);
-        const alpha=unit((3-t)*.82)*(.75+.25*Math.sin(t*14+p.phase));
-        const trail=p.warm?'#ffac3c':ivory;
-        c.strokeStyle=trail;c.fillStyle=ivory;
-        c.globalAlpha=.76*alpha;c.lineWidth=unitSize*(1.15-t*.19);
-        c.beginPath();
-        const segments=lightLoad?5:9;
-        for(let k=0;k<=segments;k++){
-          const u=Math.max(0,t-k*.79/segments);
-          const reach=1-Math.exp(-u*2.25);
-          const px=x+r*(p.dx*reach+.009*u*u);
-          const py=y+r*(p.fall*u*u*.21-p.dy*reach);
-          c.lineTo(px,py);
-          if(k===0){
-            const s=unitSize*7.4;
-            c.drawImage(glow(trail),px-s,py-s,s*2,s*2);
-            c.fillRect(px-unitSize*.6,py-unitSize*.6,unitSize*1.2,unitSize*1.2);
-          }else if(Math.cos(k*9+t*29+p.phase)>.1){
-            c.fillRect(px+Math.sin(k*p.phase)*unitSize*1.7,py,unitSize*1.28,unitSize*1.7);
-            if(!lightLoad&&k%3===1){
-              const s=unitSize*4.5;
-              c.drawImage(glow(gold),px-s,py-s,s*2,s*2);
-            }
-          }
-        }
-        c.stroke();
       }
     }
     function drawGreeting(){
@@ -954,6 +964,7 @@ function fireworkSky(canvas,field,sound){
   function finishShow(){
     premiere?.finish();
     premiere=null;
+    freeSince=time;
     lightLoad=false;
     nextLaunch=time+.12;
     nextWish=time;
@@ -972,13 +983,27 @@ function fireworkSky(canvas,field,sound){
     c.globalCompositeOperation='lighter';
     c.lineCap='round';
     premiere?.trails();
+    if(!premiere){
+      const elapsed=time-freeSince;
+      const cycle=elapsed/seconds%36;
+      stage?.night(cycle,lightLoad);
+      const phase=cycle-10;
+      if(phase>=2&&phase<=9.6){
+        if(!nightWillows)nightWillows=goldenWillows();
+        drawWillows(phase,nightWillows,true);
+      }
+    }
     for(let i=rockets.length-1;i>=0;i--){
       const r=rockets[i],age=time-r.start;
       if(r.wish){
         if(!r.wish.node.isConnected){rockets.splice(i,1);continue}
         r.tx=r.wish.x;r.ty=r.wish.y;
       }
-      if(age<r.duration){paintRocket(r,age);continue}
+      if(age<r.duration){
+        if(r.wish?.solo)stage.wish(r.wish,age-r.duration,0,lightLoad);
+        else paintRocket(r,age);
+        continue;
+      }
       rockets.splice(i,1);
       if(r.wish)lightWish(r.wish);
       else burst(r.tx,r.ty,r.r,r.id);
@@ -1022,7 +1047,7 @@ function fireworkSky(canvas,field,sound){
     resize();
     clearWishes();
     rockets.length=0;
-    const item=addWish(0,id,text,label);
+    const item=addWish(0,id,text,label,null,!!source&&!!stage);
     const bounds=source?.getBoundingClientRect();
     const x=bounds?bounds.left+bounds.width/2-canvas.getBoundingClientRect().left:w/2;
     rocket(item.x,item.y,item.radius,id,0,item,x);
@@ -1053,13 +1078,18 @@ function fireworkSky(canvas,field,sound){
     clock.start(tick);
   }
   function startSky(show=false,classic=false){
+    if(!sheep){
+      const party=field.parentElement;
+      sheep=Array.from(party.querySelectorAll('.mascot'));
+      stage=window.festivalActs?.({c,glow,party,sheep,shows,lights});
+    }
     // Replays keep the sky, star field and wish pool, but no previous
     // rockets, messages or confetti should spill into the new downbeat.
     if(active){
       if(premiere)finishShow();
       clearWishes();
       rockets.length=blooms.length=rain.length=0;
-    }else time=sequence=turn=0;
+    }else freeSince=time=sequence=turn=0;
     active=true;
     if(show)premiere=fireworksShow(classic);
     resume();
