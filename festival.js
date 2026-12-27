@@ -86,6 +86,8 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   }
 
   const lift=t=>t>0&&t<1?4*t*(1-t):0;
+  // Ease both ends of a gesture so a resting pose has no residual velocity.
+  const arc=t=>t>0&&t<1?Math.sin(Math.PI*t)**2:0;
   function motion(i,b){
     if(b<40)return .72*lift(((b-16)%4-1.35-Math.abs(i-Math.floor((b-16)/4))*.17)/.93);
     if(b<48)return 1.28*lift((b-40-i*.42)/1.56)+1.08*lift((b-44-(5-i)*.4)/1.45);
@@ -140,11 +142,11 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       const hop=motion(i,b);
       const sway=Math.sin(Math.PI*b/2-i*.74);
       // All six lean in and take one bow.
-      const bow=lift((b-57.55-pair*.12)/1.04);
-      const bounce=lift((b-59.8-pair*.13)/1.2);
+      const bow=arc((b-57.44-pair*.12)/1.44);
+      const bounce=arc((b-59.69-pair*.13)/1.58);
       const size=home.size+(spot.size-home.size)*amount;
-      const turn=dir*(-10*lift(up)+7*lift(down)+amount*(4+12*bow-5*bounce)-hop*12);
-      const tilt=sway*(b>=40?7:4)*(1-amount*.7)+turn;
+      const turn=dir*(-10*lift(up)+7*lift(down)+amount*(4+9*bow-4*bounce)-hop*12);
+      const tilt=sway*(b>=40?7:4)*(1-amount*.8)+turn;
       const angle=Math.abs(tilt)*tau/360;
       const edge=size*.5*(Math.sin(angle)+Math.cos(angle))+2;
       const x=home.x+(spot.x-home.x)*amount+size*.025*sway;
@@ -223,23 +225,23 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
         zoom=1+.047*Math.sin(t*3)*p;
         break;
       }
-      case 2: { // Tail flick, S-shaped swim, crest and dive.
-        const swim=Math.sin(t*4.72);
-        p=1-(1-u)**1.8-v*v;
-        dx=.45*Math.sin(u*tau)*lift(u)+.225*rest*swim-.34*lift(v);
-        dy=-.24*lift(u)-.12*rest*Math.sin(t*5.4)+.08*lift(v);
-        turn=26*lift(u)*Math.cos(u*tau)+17*rest*Math.cos(t*4.72)+32*lift(v);
-        zoom=1+.09*rest*Math.cos(t*5.4);
+      case 2: { // One broad swim. The body and the koi float on the same wave.
+        const phase=(t-1.82)*2.14,swim=Math.sin(phase),crest=Math.cos(phase);
+        p=ease(u)-ease(v);
+        dx=.35*Math.sin(u*tau)*arc(u)+.145*rest*swim-.28*arc(v);
+        dy=-.195*arc(u)-.065*rest*crest+.055*arc(v);
+        turn=-17*arc(u)+9*rest*crest+18*arc(v);
+        zoom=1+.032*rest*crest;
         break;
       }
-      case 3: { // Two diagonal dashes and a braking skid.
-        const run=unit((t-.09)/.72),step=Math.sin(t*12);
+      case 3: { // Dash in, brake once, then catch a breath while the wish is read.
+        const run=unit((t-.05)/.9),stride=arc(run),brake=arc((t-.68)/1.02);
+        const breath=arc((t-1.55)/1.72);
         p=ease(run)-ease(v);
-        dx=-.51*lift(run)+.35*lift((t-.66)/.51)-.17*lift((t-1.15)/.42)
-          +.16*rest*Math.sin(hold*tau)+.32*lift(v);
-        dy=-.14*lift(run)-.12*rest*Math.abs(step);
-        turn=-28*lift(run)+23*lift((t-.66)/.52)+8*step*rest+24*lift(v);
-        zoom=1+.07*rest*Math.abs(step);
+        dx=-.38*stride+.19*brake-.055*breath+.26*arc(v);
+        dy=-.15*stride+.042*brake-.063*breath;
+        turn=-19*stride+12*brake-5*breath+17*arc(v);
+        zoom=1-.034*brake+.036*breath;
         break;
       }
       case 4: { // Peek in, lean close, two little heartbeats.
@@ -346,12 +348,12 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     }else if(i===2){
       // Twin wake rings and buoyant droplets follow the koi.
       for(let j=0;j<2;j++){
-        const age=(t+j*.5)%1;
+        const age=(t*.68+j*.5)%1;
         c.globalAlpha=power*(1-age)*.68;c.strokeStyle=mint;c.lineWidth=weight*1.6;
         c.beginPath();c.ellipse(x,y+size*.36,size*(.28+.44*age),size*(.048+.078*age),-.09,0,tau);c.stroke();
       }
       for(let j=0;j<count;j++){
-        const a=(t*.87+j*.618)%1;
+        const a=(t*.58+j*.618)%1;
         const px=x+(j%2?1:-1)*size*(.39+.37*a),py=y+size*(.43-a*(.77+.29*Math.cos(9*j)));
         const s=size*(.016+.019*(j%3)/2);
         light(px,py,s*2.3,mint,power*.7);
@@ -360,12 +362,20 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
         c.fillStyle=white;c.fillRect(px-s*.42,py-s*.58,s*.55,s*.55);
       }
     }else if(i===3){
-      for(let j=0;j<count;j++){
-        const a=(t*1.65+j*.62)%1;
+      // Speed lines settle with the feet. A single glint catches the glasses.
+      const rush=1-ease((t-.78)/.84);
+      for(let j=0;rush&&j<count;j++){
+        const a=(t*1.18+j*.62)%1;
         const py=y+size*(j/count-.44)*.92,px=x-size*(.22+a*.46);
         c.strokeStyle=j%2?'#91ffe5':'#fff7b0';c.lineWidth=weight*(1+j%3*.55);
-        c.globalAlpha=power*Math.sin(a*Math.PI)*.8;
+        c.globalAlpha=power*rush*Math.sin(a*Math.PI)*.8;
         c.beginPath();c.moveTo(px,py);c.lineTo(px-size*(.08+a*.26),py+size*.025);c.stroke();
+      }
+      const glint=arc((t-1.62)/1.06);
+      if(glint){
+        const px=x+size*.19,py=y-size*.22;
+        light(px,py,size*.19,gold,glint*.74);
+        charm(star,px,py,size*.085*glint,t*.58,glint);
       }
     }else{
       for(const side of [-1,1]){

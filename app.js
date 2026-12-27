@@ -2,7 +2,6 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const GH_REPO='Ditto408/lucky-2027';
-  const GH_LABEL='blessing';
   // 填入免登录持久化接口地址（如免费 Cloudflare Worker），游客无需登录 GitHub 即可直接写入
   const BLESSING_API='https://lucky-2027-blessing.481916424.workers.dev/';
   const cards=[
@@ -45,7 +44,7 @@
   let myBlessings=[], pendingBlessings=[];
   try{const arr=JSON.parse(localStorage.getItem(myBlessKey)||'[]');if(Array.isArray(arr))myBlessings=arr.filter(s=>typeof s==='string'&&s.trim())}catch{}
   try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
-  let ghBlessings=[], ghLoaded=false, ghLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
+  let ghBlessings=[], ghLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
 
   let rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, resetArmed=false;
   let cardRevision=0, messageRevision=0;
@@ -77,35 +76,33 @@
   function savePendingBlessings(){
     try{localStorage.setItem(pendingBlessKey,JSON.stringify(pendingBlessings))}catch{}
   }
-  const zhDigitMap={零:'0',〇:'0',一:'1',二:'2',三:'3',四:'4',五:'5',六:'6',七:'7',八:'8',九:'9',壹:'1',贰:'2',貳:'2',叁:'3',參:'3',肆:'4',伍:'5',陆:'6',陸:'6',柒:'7',捌:'8',玖:'9'};
-  const modRules={
-    zalgo:/[\u0300-\u036F\u0483-\u0489\u1AB0-\u1AFF\u1DC0-\u1DFF]{3,}/,
-    xss:/<\s*\/?\s*[a-z]|javascript:|data:|vbscript:|on\w+\s*=|!\[[^\]]*\]\(/i,
-    url:/(?:https?:\/\/|www\.|t\.me\/|bit\.ly\/|[a-z0-9-]+(?:\.|\[\.\]|\(\.\)|点)(?:com|cn|net|org|io|me|cc|tv|xyz|top|vip|app|dev|site|shop|icu|link|gg)(?:$|[^a-z]))/i,
-    contact:/\d{9,}/,
-    social:/(?:vx|wx|v信|威信|微芯|扣扣|qq|抖音号|抖音號|小红书号|小紅書號|快手号|快手號)\s*[:：]?\s*[a-z0-9_-]{4,}/i,
-    spam:/(?:加微|加v|微信号|微信號|vx号|v信|威信|微芯|wechat|加q|qq群|扣扣群|电报|電報|telegram|刷单|刷單|兼职日结|兼職日結|代刷|网贷|網貸|博彩|菠菜|赌博|賭博|六合彩|时时彩|時時彩|办证|辦證|开发票|開發票|裸聊|约炮|約炮|外围|外圍|招嫖|色情|黄网|黃網|毛片|成人网|成人網|私服|开房|開房)/i,
-    abuseZh:/(?:操你|草泥马|草泥馬|肏|傻逼|傻屄|煞笔|煞筆|沙比|妈逼|媽逼|尼玛|尼瑪|你妈死|你媽死|全家死|死全家|去死|狗娘|贱人|賤人|婊子|脑残|腦殘|智障|畜生|王八蛋|杂种|雜種|废物|廢物|自杀|自殺|跳楼|跳樓)/,
-    abuseEn:/(?:^|[^a-z])(fuck|f[*_@u]+ck|shit|sh[*_1!]+t|bitch|b[*_1!]+tch|asshole|dick|pussy|cunt|whore|slut|nigger|faggot|retard|kys|cnm|nmsl|tmd|rnmd|wcnm|sb)(?:$|[^a-z])/i,
-    repeatChar:/(.)\1{7,}/u,
-    repeatPair:/(..)\1{4,}/u,
-    pureDigits:/^\d{6,}$/,
-    meaningful:/[\p{L}\p{N}\p{Extended_Pictographic}]/u
+  const policy=globalThis.blessingPolicy;
+  const reasons={
+    contact_not_allowed:'可能包含联系方式，仅自己可见',
+    link_not_allowed:'含有链接，仅自己可见',
+    numeric_only:'这串数字像账号，仅自己可见',
+    spam_repeat:'重复内容较多，仅自己可见',
+    ad_or_spam:'可能包含推广信息，仅自己可见',
+    meaningless:'试试加上文字或表情，仅自己可见'
   };
   function publishNotice(text){
-    const privateOnly='这条祝福仅自己可见';
-    if(!text||modRules.zalgo.test(text))return privateOnly;
-    const norm=text.normalize('NFKC').toLowerCase();
-    const compact=norm.replace(/[^\p{Script=Han}a-z0-9]/gu,'');
-    const digitCompact=norm.replace(/[\uFE0E\uFE0F\u20E3]/g,'').replace(/[零〇一二三四五六七八九壹贰貳叁參肆伍陆陸柒捌玖]/g,ch=>zhDigitMap[ch]||ch).replace(/[^\d]/g,'');
-    if(modRules.pureDigits.test(compact))return '纯数字达到 6 位，仅自己可见';
-    if(modRules.repeatChar.test(norm)||modRules.repeatPair.test(compact))return '重复内容过多，仅自己可见';
-    if(modRules.url.test(norm)||modRules.contact.test(digitCompact)||modRules.social.test(norm))return '含链接或联系方式，仅自己可见';
-    if(!modRules.meaningful.test(norm)||modRules.xss.test(norm)||modRules.spam.test(compact)||modRules.abuseZh.test(compact)||modRules.abuseEn.test(norm))return privateOnly;
-    return '';
+    if(!policy)return '暂时无法公开，仅自己可见';
+    const result=policy.moderateBlessing(text);
+    return result.ok?'':reasons[result.reason]||'这条祝福仅自己可见';
   }
-  function canPublishOnline(text){
-    return !publishNotice(text);
+  function publicItems(items){
+    if(!policy)return [];
+    const seen=new Set(),unique=[];
+    for(const raw of items){
+      const text=policy.cleanText(raw,24);
+      if(publishNotice(text))continue;
+      const key=policy.wishKey(text);
+      if(seen.has(key))continue;
+      seen.add(key);
+      unique.push(text);
+      if(unique.length===50)break;
+    }
+    return unique;
   }
   async function fetchWithTimeout(url,init={},ms=8000){
     const ac=typeof AbortController!=='undefined'?new AbortController():null;
@@ -130,47 +127,58 @@
     if(!res.ok)return null;
     const data=await res.json();
     if(!Array.isArray(data))return null;
-    return data
-      .filter(item=>!item.pull_request&&typeof item.title==='string'&&(
-        /^\[祝福\]/.test(item.title.trim())||
-        (Array.isArray(item.labels)&&item.labels.some(l=>l&&l.name===GH_LABEL))
-      ))
-      .map(item=>item.title.trim().replace(/^\[祝福\]\s*/,'').replace(/\s+/g,' ').slice(0,24))
-      .filter(s=>Boolean(s)&&canPublishOnline(s));
+    return data.map(policy.issueText).filter(Boolean);
+  }
+  const feedTTL=60000;
+  let refreshedAt=0,feedTimer,feedRevision=0;
+  function storeFeed(){
+    try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:refreshedAt,items:ghBlessings}))}catch{}
+    syncBlessingPool();
   }
   async function loadGitHubBlessings(force=false){
-    try{
-      const cached=JSON.parse(localStorage.getItem(ghCacheKey)||'null');
-      if(!force&&cached&&Array.isArray(cached.items)&&Date.now()-cached.ts<180000){
-        ghBlessings=cached.items.filter(s=>typeof s==='string'&&canPublishOnline(s));
-        ghLoaded=true;syncBlessingPool();return;
-      }
-    }catch{}
-    if((ghLoaded&&!force)||ghLoading)return;
+    if(!policy||ghLoading)return;
+    if(!refreshedAt){
+      try{
+        const cached=JSON.parse(localStorage.getItem(ghCacheKey)||'null');
+        if(Array.isArray(cached?.items)&&cached.ts>0&&cached.ts<=Date.now()){
+          ghBlessings=publicItems(cached.items);
+          refreshedAt=cached.ts;
+          syncBlessingPool();
+        }
+      }catch{}
+    }
+    if(!force&&Date.now()-refreshedAt<feedTTL)return;
     ghLoading=true;
+    const revision=feedRevision;
     try{
       let items=null;
       if(BLESSING_API){
         try{
-          const res=await fetchWithTimeout(BLESSING_API,{},8000);
+          const res=await fetchWithTimeout(BLESSING_API);
           if(res.ok){
             const data=await res.json();
-            if(Array.isArray(data?.items))items=data.items.filter(s=>typeof s==='string'&&canPublishOnline(s));
+            if(Array.isArray(data?.items))items=data.items;
           }
         }catch{}
       }
       if(items===null){
         try{items=await fetchGitHubPublicBlessings()}catch{}
       }
-      if(Array.isArray(items)){
-        ghBlessings=items;
-        ghLoaded=true;
-        try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
+      // An earlier GET can finish after the POST confirming a new wish.
+      if(Array.isArray(items)&&revision===feedRevision){
+        ghBlessings=publicItems(items);
+        refreshedAt=Date.now();
+        storeFeed();
       }
-      syncBlessingPool();
     }finally{
       ghLoading=false;
     }
+  }
+  function refreshWhileVisible(){
+    clearTimeout(feedTimer);
+    if(party.hidden||document.hidden)return;
+    loadGitHubBlessings();
+    feedTimer=setTimeout(refreshWhileVisible,feedTTL);
   }
   async function postBlessingOnce(text){
     return fetchWithTimeout(BLESSING_API,{
@@ -179,34 +187,69 @@
       body:JSON.stringify({text})
     },8000);
   }
-  function recordDelivery(text,ok){
-    if(ok){
-      ghBlessings=[text,...ghBlessings.filter(s=>s!==text)].slice(0,50);
-      try{localStorage.setItem(ghCacheKey,JSON.stringify({ts:Date.now(),items:ghBlessings}))}catch{}
-      syncBlessingPool();
-    }
-    if(pendingBlessings.includes(text)){
-      pendingBlessings=pendingBlessings.filter(item=>item!==text);
-      savePendingBlessings();
-    }
-    if(lastSubmit.text===text&&lastSubmit.revision===messageRevision&&!party.hidden){
-      $('sent').textContent=ok?'祝福已公开，大家都能看到啦！':'已在本机绽放，未公开';
+  let retryTimer,retryCount=0;
+  function reportDelivery(text,message){
+    if(lastSubmit.text!==text)return;
+    lastSubmit.result=message;
+    if(lastSubmit.revision===messageRevision&&!party.hidden){
+      $('sent').textContent=message;
     }
   }
+  function retryLater(text,delay){
+    if(++retryCount>4){
+      reportDelivery(text,'已在本机绽放，下次进入时重试');
+      return;
+    }
+    const wait=delay||Math.min(60000,3000*2**(retryCount-1));
+    reportDelivery(text,'已在本机绽放，稍后自动重试发布');
+    retryTimer=setTimeout(()=>{
+      retryTimer=null;
+      flushPendingBlessings();
+    },wait);
+  }
+  // A single queue owns both the first request and any retries. Do not
+  // mark a local animation or a duplicate as a newly published wish.
   async function flushPendingBlessings(){
-    if(!BLESSING_API||flushingPending||!pendingBlessings.length||navigator.onLine===false)return;
+    if(!policy||!BLESSING_API||flushingPending||retryTimer||navigator.onLine===false)return;
     flushingPending=true;
+    if(retryCount>4)retryCount=0;
     try{
       while(pendingBlessings.length){
         const text=pendingBlessings[0];
-        if(!canPublishOnline(text)){pendingBlessings.shift();savePendingBlessings();continue;}
-        try{
-          const res=await postBlessingOnce(text);
-          if(!res.ok&&(res.status===429||res.status>=500))break;
-          recordDelivery(text,res.ok);
-        }catch{
-          break;
+        let message=publishNotice(text);
+        if(!message){
+          try{
+            const res=await postBlessingOnce(text);
+            if(res.status===429){
+              const seconds=Number(res.headers.get('Retry-After'))||6;
+              retryLater(text,Math.max(1,seconds)*1000);
+              break;
+            }
+            if(res.status>=500||res.status===408){retryLater(text);break}
+            const data=await res.json().catch(()=>null);
+            if(res.ok&&data?.ok===true){
+              if(data.deduplicated){
+                message='已有相同祝福，不重复发布';
+              }else{
+                message='祝福已公开，大家都能看到啦！';
+                feedRevision++;
+                ghBlessings=publicItems([text,...ghBlessings]);
+                storeFeed();
+              }
+            }else if(res.status===422||data?.moderated){
+              message=reasons[data?.reason]||'这条祝福仅自己可见';
+            }else{
+              message='已在本机绽放，未确认公开';
+            }
+          }catch{
+            retryLater(text);
+            break;
+          }
         }
+        pendingBlessings.shift();
+        savePendingBlessings();
+        retryCount=0;
+        reportDelivery(text,message);
       }
     }finally{
       flushingPending=false;
@@ -296,6 +339,8 @@
     mascot.onclick=()=>{
       haptic(12);sound?.bloom(.7);
       sky.cheer(id,cards[id][0],sheepWishes[id],mascot);
+      // In the show the choreography owns this transform, including the portrait.
+      if(party.classList.contains('extended'))return;
       mascot.classList.remove('cheering');
       void mascot.offsetWidth;
       mascot.classList.add('cheering');
@@ -382,7 +427,6 @@
   }
   function showParty(){
     if(posterModal&&!posterModal.hidden){posterModal.hidden=true;posterImg?.removeAttribute('src');sheet?.removeAttribute('inert')}
-    loadGitHubBlessings();
     flushPendingBlessings();
     engine.stop();
     resetActionButtons();
@@ -398,6 +442,7 @@
     stage.hidden=true;
     themeColor.content='#0d1240';
     party.hidden=false;
+    refreshWhileVisible();
     const premiere=premierePending;
     premierePending=false;
     party.scrollTop=0;
@@ -424,6 +469,7 @@
   }
   function closeParty(){
     messageRevision++;
+    clearTimeout(feedTimer);
     sky.stopSky();
     themeColor.content=dayColor;
     stage.hidden=false;
@@ -673,9 +719,9 @@
   }
 
   function cleanWish(){
-    return blessInput.value.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g,' ').trim().replace(/\s+/g,' ').slice(0,20);
+    return policy?policy.cleanText(blessInput.value):blessInput.value.trim().slice(0,20);
   }
-  async function submitBlessing(e){
+  function submitBlessing(e){
     e?.preventDefault();
     if(!blessInput)return;
     const text=cleanWish();
@@ -699,28 +745,28 @@
     const notice=publishNotice(text);
     if(notice||!BLESSING_API){report(notice||'已在本机绽放，未公开');return}
     const now=Date.now();
-    if(lastSubmit.text===text&&now-lastSubmit.ts<3000){
-      report('已再次绽放，不重复发布');
+    const duplicate=pendingBlessings.includes(text);
+    if(!duplicate&&now-refreshedAt<feedTTL&&ghBlessings.some(s=>policy.wishKey(s)===policy.wishKey(text))){
+      report('已有相同祝福，不重复发布');
       return;
     }
-    lastSubmit={text,ts:now,revision};
-    report('祝福已升空，正在发布…');
-    let retryAfter=0;
-    for(let attempt=0;attempt<2&&navigator.onLine!==false;attempt++){
-      try{
-        const res=await postBlessingOnce(text);
-        if(res.ok){recordDelivery(text,true);return}
-        if(res.status===429){retryAfter=6000;break}
-        if(res.status>=400&&res.status<500){recordDelivery(text,false);return}
-      }catch{}
-      if(!attempt)await new Promise(r=>setTimeout(r,900));
+    if(!duplicate&&lastSubmit.text===text&&now-lastSubmit.ts<3000){
+      report(lastSubmit.result||'已再次绽放，不重复发布');
+      return;
     }
-    if(!pendingBlessings.includes(text)){
-      pendingBlessings=[...pendingBlessings,text].slice(-10);
+    if(!duplicate){
+      if(pendingBlessings.length>=10){
+        report('等待发布的祝福较多，这条仅自己可见');
+        return;
+      }
+      pendingBlessings.push(text);
       savePendingBlessings();
     }
-    report('已在本机绽放，稍后自动重试发布');
-    if(retryAfter)setTimeout(flushPendingBlessings,retryAfter);
+    lastSubmit={text,ts:now,revision};
+    if(navigator.onLine===false)report('已在本机绽放，联网后自动发布');
+    else if(duplicate||retryTimer||flushingPending)report('已在本机绽放，正在排队发布');
+    else report('祝福已升空，正在发布…');
+    flushPendingBlessings();
   }
 
   function finishSpin(){
@@ -789,6 +835,7 @@
     $('remaining').textContent=blessInput.value.length+'/'+blessInput.maxLength;
     $('bless-send').disabled=!text;
     blessForm.classList.toggle('local-only',!!notice);
+    $('bless-send').textContent=notice?'自己看':'发射';
     if(hint.textContent!==(notice||publicHint))hint.textContent=notice||publicHint;
   }
   // Mobile browsers can shrink the visual viewport without changing 100dvh.
@@ -863,6 +910,7 @@
     if(e.shiftKey && document.activeElement===a){e.preventDefault();z.focus()}
     else if(!e.shiftKey && document.activeElement===z){e.preventDefault();a.focus()}
   });
+  document.addEventListener('visibilitychange',refreshWhileVisible);
   window.addEventListener('online',()=>{flushPendingBlessings();if(!party.hidden)loadGitHubBlessings(true)});
   // Same-document navigation and cache restores keep this round in memory.
   window.addEventListener('popstate',event=>{

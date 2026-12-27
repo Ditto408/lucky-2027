@@ -128,8 +128,11 @@ function fireworkSky(canvas,field,sound){
   function setBlessings(list,mine=[]){
     const valid=s=>s&&s.length<=24;
     personal=mine.filter(valid);
+    const previous=pool[0];
     pool=[...new Set(list.filter(valid))];
     if(!pool.length)pool=['好运满满','天天有惊喜','新的一年，一路生花'].filter(s=>!mine.includes(s));
+    // A fresh public wish should not have to wait a full rotation to appear.
+    if(previous!==pool[0])cursor=0;
   }
   function nextText(automatic=false){
     // A local encore is just a line of light. Never send it back to the server.

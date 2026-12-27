@@ -481,7 +481,7 @@ h1{line-height:1;font-size:0}
 .final-wish{
   position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none;
   display:flex;color:#fff6c6;font:800 1em/1.16 var(--head);white-space:nowrap;
-  text-shadow:0 .055em .03em #733642,0 .07em .16em #361435,0 0 .36em #ffab40,0 0 .72em #ffae5273;
+  text-shadow:0 .055em .03em #733642,0 .07em .18em #261132,0 0 .12em #2f1639,0 0 .4em #ffab40c9,0 0 .72em #ffae5273;
 }
 .final-wish span{width:1.14em;transform-origin:50% 70%}
 #party .bank{transform-origin:center bottom}
@@ -518,8 +518,8 @@ h1{line-height:1;font-size:0}
   background:#24204769;color:#fff3c8;box-shadow:inset 0 0 0 1px #ffeab27a;
 }
 .party-sub p,#party-again{transition:opacity .42s,background-color .42s,color .42s,box-shadow .42s,transform .17s}
-#party.giving .party-sub p{opacity:.45}
-#party.giving #party-again:not(:hover):not(:focus-visible){opacity:.72}
+#party.giving .party-sub p{opacity:.7}
+#party.giving #party-again:not(:hover):not(:focus-visible){opacity:.86}
 #party-again:active{transform:translateY(3px);box-shadow:0 1px 0 #f5c47d}
 #party-again svg{width:1.1em}
 #party.composing .party-sub,#party.composing #sent{display:none}
