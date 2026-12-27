@@ -8,7 +8,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   const wishes=['财运滚滚','夜夜好梦','好运连连','准点下班','爱有回音','万事胜意'];
   const hint=party.querySelector('.party-sub span'),original=hint.textContent;
   let width,field,origins,compact,short,cx,cy,radius,weight,centerShade,skyGlow;
-  let greeting,actor,lead=-1;
+  let greeting,actor,actorSpan,lead=-1,finalWish;
   const solos=[];
 
   function begin(line,pair,shell){
@@ -83,15 +83,17 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     if(b<40)return .72*lift(((b-16)%4-1.35-Math.abs(i-Math.floor((b-16)/4))*.17)/.93);
     if(b<48)return 1.45*lift((b-40-i*.42)/1.56)+1.22*lift((b-44-(5-i)*.4)/1.45);
     if(b<54)return .86*lift((b-48-i*.6)/1.95);
-    return 1.12*lift((b-54-Math.min(i,5-i)*.25)/1.41)+.76*lift((b-56.7-i*.36)/1.12);
+    return 1.12*lift((b-54-Math.min(i,5-i)*.25)/1.41)+.7*lift((b-55.85-i*.12)/.94);
   }
   function chorus(i,b){
     const order=Math.min(i,5-i);
-    const amount=ease((b-59.2-order*.18)/1.36)*ease((63.95-b)/1.14);
+    const amount=ease((b-57.12-order*.17)/1.54)*ease((63.97-b)/.96);
     const home=origins[i],space=short?width*.72:Math.min(width*.93,field.height*1.92);
     const size=Math.min(space/6.3,home.size*1.55);
     const x=(cx+space*(i-2.5)/6-home.x)*amount;
-    const y=amount*(home.y-field.y-field.height*(.87-order*.087+.022*Math.sin(b*4+i)));
+    const height=short ? .55-order*.106:compact ? .803-order*.088:.787-order*.074;
+    const toss=.045*lift((b-58.58-i*.13)/.63);
+    const y=amount*(home.y-field.y-field.height*(height+.019*Math.sin(b*4+i)-toss));
     return {x,y,scale:1+amount*(size/home.size-1),amount};
   }
   function dance(b){
@@ -119,44 +121,221 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     if(lead!==i){
       land();
       lead=i;
+      actorSpan=0;
       actor=sheep[i].querySelector('.kitten').cloneNode(false);
       actor.classList.add('solo-sheep');
       actor.style.setProperty('--aura',shows[i].colors[0]+'85');
       party.append(actor);
       sheep[i].classList.add('in-flight');
     }
-    const home=origins[i],side=i%2?1:-1;
-    const u=unit(t/.96),v=unit((t-3.27)/.73);
-    const travel=1-(1-u)**2.45-v*v;
-    const beat=t-1;
-    // Bank into the arc, hover for the downbeat and spring back to the clouds.
-    const sway=[.045,.095,.13,.15,.055,.065][i]*Math.sin(beat*[4,2,3,3.6,3,5][i]);
-    const bob=[.1,.036,.08,.06,.055,.12][i]*Math.sin(beat*[5,2.2,3.6,3.3,4,5.6][i]);
-    const tilt=[-10,6,-14,16,9,13][i]*Math.sin(beat*3.6);
-    const pos=home.x+(x-home.x)*travel+r*(sway*travel+side*.28*(lift(u)-lift(v)));
-    const py=home.y+(y-home.y)*travel-r*(bob*travel+.29*lift(u)+.2*lift(v));
-    const target=r*(1.04+.12*lift(beat*1.7)+.05*Math.cos(beat*4));
-    const size=home.size+(target-home.size)*travel;
-    const rot=side*24*(lift(u)-lift(v))+tilt*travel;
-    const angle=Math.abs(rot)*tau/360;
-    const edge=size*.5*(Math.sin(angle)+Math.cos(angle))+1;
-    const px=Math.max(edge,Math.min(width-edge,pos));
-    const span=(r*1.2)+'px';
-    if(actor.style.width!==span)actor.style.width=span;
-    actor.style.transform='translate3d('+(px-r*.6)+'px,'+(py-r*.6)+'px,0) rotate('+rot+'deg) scale('+size/(r*1.2)+')';
+    const point=pose(i,t,x,y,r);
+    const span=r*1.3;
+    if(actorSpan!==span){actor.style.width=span+'px';actorSpan=span}
+    actor.style.transform='translate3d('+(point.x-span/2)+'px,'+(point.y-span/2)+'px,0) rotate('+point.turn+'deg) scale('+point.size/span+')';
     const tone=shows[i].colors[0];
-    light(px,py,size*1.19,tone,travel*.52);
-    for(let n=0;n<(lean?18:32);n++){
-      const a=n*2.4+t*1.2,d=size*(.52+.17*Math.cos(n+t*4));
-      spark(px+Math.cos(a)*d,py+Math.sin(a)*d,weight*(1.35+.48*Math.cos(n)),
-        n%2?gold:tone,travel*(.65+.35*Math.sin(n*6+t*9)),n%7===0);
+    if(t<1.37||t>3.3){
+      const n=lean?16:25;
+      const tail=t<1.37?unit((1.37-t)*3):unit((t-3.3)*5)*unit((4-t)*5);
+      for(let j=1;j<n;j++){
+        const q=j/n,then=t-q*.44;
+        if(then<=0)break;
+        const dot=pose(i,then,x,y,r);
+        const dx=dot.x+Math.sin(j*7)*q*8;
+        const dy=dot.y+q*q*10;
+        spark(dx,dy,weight*(3-2.45*q),tone,(1-q)*tail,j%9===0);
+      }
     }
-    // A comet tail follows the takeoff rather than a separate parallel rocket.
-    if(u<1)for(let j=1;j<=28;j++){
-      const q=Math.max(0,u-j*.014),a=1-(1-q)**2.45;
-      const dx=home.x+(x-home.x)*a+r*side*.28*lift(q);
-      const dy=home.y+(y-home.y)*a-r*.29*lift(q);
-      spark(dx+Math.sin(j*7)*j*.35,dy,weight*(3-j*.078),tone,(1-j/29)*unit(q*5));
+    flourish(i,t,point,r,lean);
+  }
+
+  // One four-beat solo. Sample the same path for the live sheep and its
+  // wake so the trail follows sharp turns even when a frame is dropped.
+  function pose(i,t,x,y,r){
+    const home=origins[i];
+    const u=unit(t),v=unit((t-3.3)/.7),hold=unit((t-1)/2.3);
+    const rest=ease((t-.74)/.37)*(1-ease(v));
+    let p,dx=0,dy=0,turn=0,zoom=1;
+    switch(i){
+      case 0: { // A wind-up, a spring off the coins and two catches.
+        const jump=unit((t-.13)/.87),wind=lift(t/.15);
+        const catch1=lift((t-1.04)/.82),catch2=lift((t-1.94)/.68);
+        p=1-(1-jump)**2.5-v*v;
+        dx=.25*lift(jump)-.08*catch1+.08*catch2;
+        dy=.1*wind-.33*lift(jump)-.18*catch1-.12*catch2;
+        turn=-13*wind+17*lift(jump)-12*catch1+12*catch2+17*lift(v);
+        zoom=1+.15*(catch1+catch2)-.1*wind;
+        break;
+      }
+      case 1: { // A slow climb on a drifting pillow, then a pendulum.
+        const swing=Math.sin(t*2.32-.48);
+        p=ease(u)-ease(v);
+        dx=.42*lift(u)+p*.16*swing-.36*lift(v);
+        dy=-.12*lift(u)+.072*p*Math.cos(t*3-.5);
+        turn=p*(12*swing-4)+9*lift(u)-10*lift(v);
+        zoom=1+.047*Math.sin(t*3)*p;
+        break;
+      }
+      case 2: { // Tail flick, S-shaped swim, crest and dive.
+        const swim=Math.sin(t*4.72);
+        p=1-(1-u)**1.8-v*v;
+        dx=.45*Math.sin(u*tau)*lift(u)+.225*rest*swim-.34*lift(v);
+        dy=-.24*lift(u)-.12*rest*Math.sin(t*5.4)+.08*lift(v);
+        turn=26*lift(u)*Math.cos(u*tau)+17*rest*Math.cos(t*4.72)+32*lift(v);
+        zoom=1+.09*rest*Math.cos(t*5.4);
+        break;
+      }
+      case 3: { // Two diagonal dashes and a braking skid.
+        const run=unit((t-.09)/.72),step=Math.sin(t*12);
+        p=ease(run)-ease(v);
+        dx=-.51*lift(run)+.35*lift((t-.66)/.51)-.17*lift((t-1.15)/.42)
+          +.16*rest*Math.sin(hold*tau)+.32*lift(v);
+        dy=-.14*lift(run)-.12*rest*Math.abs(step);
+        turn=-28*lift(run)+23*lift((t-.66)/.52)+8*step*rest+24*lift(v);
+        zoom=1+.07*rest*Math.abs(step);
+        break;
+      }
+      case 4: { // Peek in, lean close, two little heartbeats.
+        const pulse=lift((t-1.08)/.48)+.8*lift((t-1.63)/.51)+.58*lift((t-2.51)/.57);
+        p=ease(u)-ease(v);
+        dx=-.46*lift(u)+.1*rest*Math.sin(hold*tau)+.26*lift(v);
+        dy=-.16*lift(u)-.06*pulse;
+        turn=-23*lift(u)+12*rest*Math.sin(hold*tau+.7)-13*lift(v);
+        zoom=1+.23*pulse;
+        break;
+      }
+      case 5: { // Lion dance: crouch, high vault, bow twice to the crowd.
+        const wind=lift(t/.23),jump=unit((t-.2)/.8);
+        const bow=lift((t-1.16)/.57),answer=lift((t-2.14)/.61);
+        p=1-(1-jump)**2.15-v*v;
+        dx=-.25*lift(jump)+.14*(bow-answer);
+        dy=.12*wind-.42*lift(jump)+.14*(bow+answer)-.18*lift((t-1.71)/.43)-.17*lift(v);
+        turn=16*wind-27*lift(jump)+19*bow-19*answer-22*lift(v);
+        zoom=1+.14*lift(jump)+.12*lift((t-1.71)/.43)-.12*wind;
+        break;
+      }
+    }
+    const size=(home.size+(r*1.055-home.size)*p)*zoom;
+    const angle=Math.abs(turn)*tau/360;
+    const edge=size*.5*(Math.sin(angle)+Math.cos(angle))+1;
+    const px=home.x+(x-home.x)*p+r*dx;
+    const py=home.y+(y-home.y)*p+r*dy;
+    return {x:Math.max(edge,Math.min(width-edge,px)),y:Math.max(edge,py),size,turn,p};
+  }
+
+  // Tiny hand-painted props. Only their paths, light and spin change per frame.
+  function ornament(kind){
+    const art=document.createElement('canvas');
+    art.width=art.height=64;
+    const pen=art.getContext('2d');
+    pen.translate(32,32);
+    const coin=kind==='coin',heart=kind==='heart';
+    const paint=pen.createLinearGradient(-8,-23,10,23);
+    paint.addColorStop(0,coin?'#fff7a2':heart?'#ffc6d2':'#fffde7');
+    paint.addColorStop(.38,coin?'#ffca35':heart?'#ff7498':'#ffe391');
+    paint.addColorStop(1,coin?'#ef780c':heart?'#ee255d':'#ffae48');
+    pen.fillStyle=paint;
+    pen.strokeStyle=coin?'#ff9b12':heart?'#ffb5cb':'#fffbd2';pen.lineWidth=2;
+    pen.beginPath();
+    if(coin){
+      pen.arc(0,0,26,0,tau);
+      pen.fill();pen.stroke();
+      pen.beginPath();pen.arc(0,0,20,0,tau);
+      pen.strokeStyle='#fff5aa';pen.stroke();
+      pen.fillStyle='#d27014';pen.fillRect(-7,-7,14,14);
+      pen.strokeRect(-7,-7,14,14);
+    }else{
+      if(heart){
+        pen.moveTo(0,25);
+        pen.bezierCurveTo(-45,-5,-20,-36,0,-16);
+        pen.bezierCurveTo(20,-36,45,-5,0,25);
+      }else{
+        for(let k=0;k<10;k++){
+          const a=tau*(k/10-.25),r=k%2?13:26;
+          pen.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+        }
+      }
+      pen.closePath();pen.fill();pen.stroke();
+    }
+    pen.fillStyle='#fffbd8';pen.beginPath();
+    pen.ellipse(-11,-13,5,2.8,-.55,0,tau);pen.fill();
+    return art;
+  }
+  const coin=ornament('coin'),heart=ornament('heart'),star=ornament('star');
+  function charm(art,x,y,s,tilt,alpha,spin=1){
+    c.save();c.globalCompositeOperation='source-over';
+    c.globalAlpha=unit(alpha);c.translate(x,y);c.rotate(tilt);
+    c.drawImage(art,-s*spin,-s,s*spin*2,s*2);c.restore();
+  }
+  function flourish(i,t,point,r,lean){
+    const {x,y,size,p}=point;
+    const power=unit(t*3)*unit((3.72-t)*3);
+    if(!power)return;
+    const tone=shows[i].colors[0];
+    light(x,y,size*1.14,tone,p*.48);
+    const count=lean?6:9;
+    if(i===0||i===4){
+      // Coins rise from the treasure bowl. Hearts float up in pairs.
+      const rich=i===0;
+      for(let j=0;j<count;j++){
+        const side=j%2?1:-1;
+        const age=(t*(rich ? .87:.62)+j*.618)%1;
+        const alpha=power*unit(age*6)*unit((1-age)*5);
+        const px=x+side*size*(.28+age*(.43+.09*Math.cos(j*17)));
+        const py=y+size*(rich ? .18-2.95*age+3.18*age*age:.32-age*1.22);
+        const s=size*(.058+.043*(j%3)/2);
+        const spin=rich ? .18+.82*Math.abs(Math.cos(j+t*6)) : 1;
+        light(px,py,s*2,rich?gold:pink,alpha*.69);
+        charm(rich?coin:heart,px,py,s,side*(rich?t*2:.25+.23*Math.sin(t*4+j)),alpha,spin);
+      }
+    }else if(i===1){
+      for(let j=0;j<5;j++){
+        const a=j*tau/5+t*.79;
+        const phase=.67+.33*Math.cos(t*4+j);
+        const px=x+size*Math.cos(a)*.63,py=y+size*Math.sin(a)*.48;
+        light(px,py,size*.21,'#e5c2ff',phase*power);
+        charm(star,px,py,size*.092*phase,a*.5,power);
+      }
+    }else if(i===2){
+      // Twin wake rings and buoyant droplets follow the koi.
+      for(let j=0;j<2;j++){
+        const age=(t+j*.5)%1;
+        c.globalAlpha=power*(1-age)*.68;c.strokeStyle=mint;c.lineWidth=weight*1.6;
+        c.beginPath();c.ellipse(x,y+size*.36,size*(.28+.44*age),size*(.048+.078*age),-.09,0,tau);c.stroke();
+      }
+      for(let j=0;j<count;j++){
+        const a=(t*.87+j*.618)%1;
+        const px=x+(j%2?1:-1)*size*(.39+.37*a),py=y+size*(.43-a*(.77+.29*Math.cos(9*j)));
+        const s=size*(.016+.019*(j%3)/2);
+        light(px,py,s*2.3,mint,power*.7);
+        c.globalAlpha=power*Math.sin(a*Math.PI);c.strokeStyle='#aaffff';c.lineWidth=weight;
+        c.beginPath();c.arc(px,py,s,0,tau);c.stroke();
+        c.fillStyle=white;c.fillRect(px-s*.42,py-s*.58,s*.55,s*.55);
+      }
+    }else if(i===3){
+      for(let j=0;j<count;j++){
+        const a=(t*1.65+j*.62)%1;
+        const py=y+size*(j/count-.44)*.92,px=x-size*(.22+a*.46);
+        c.strokeStyle=j%2?'#91ffe5':'#fff7b0';c.lineWidth=weight*(1+j%3*.55);
+        c.globalAlpha=power*Math.sin(a*Math.PI)*.8;
+        c.beginPath();c.moveTo(px,py);c.lineTo(px-size*(.08+a*.26),py+size*.025);c.stroke();
+      }
+    }else{
+      for(const side of [-1,1]){
+        for(let j=0;j<2;j++){
+          c.strokeStyle=j?'#ffca57':'#ff4733';
+          c.lineWidth=weight*(j?1.7:4);c.globalAlpha=power*.86;
+          c.beginPath();
+          for(let k=0;k<=18;k++){
+            const u=k/18,a=t*6-u*6+side*.61;
+            c.lineTo(x+side*size*(.25+.55*u+.1*Math.sin(a)),y+size*(.04+.41*u+.18*Math.cos(a)+.045*j));
+          }
+          c.stroke();
+        }
+      }
+      for(let j=0;j<count;j++){
+        const a=(j*.61+t*.84)%1;
+        charm(star,x+size*Math.cos(j*4)*.63,y+size*(.58-a*1.37),size*.043,t*5+j,power*Math.sin(a*Math.PI));
+      }
     }
   }
 
@@ -427,9 +606,82 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     c.save();c.globalAlpha=opacity;c.fillStyle=centerShade;
     c.translate(x,y);c.scale(rx,ry);c.fillRect(-1,-1,2,2);c.restore();
   }
+
+  // A spark from each sheep lights one syllable underneath the arch.
+  // Stay in the same beat loop so seeking, closing and replaying have
+  // no delayed callbacks to cancel.
+  function dedication(b){
+    if(b<58.5||b>=63.48){
+      finalWish?.remove();finalWish=null;return;
+    }
+    if(!finalWish){
+      finalWish=document.createElement('span');
+      finalWish.className='final-wish';
+      finalWish.setAttribute('aria-hidden','true');
+      for(const ch of '愿你闪闪发光'){
+        const letter=document.createElement('span');
+        letter.textContent=ch;finalWish.append(letter);
+      }
+      party.append(finalWish);
+    }
+    const size=Math.max(15,Math.min(60,width*.092,field.height*(short ? .175:.102)));
+    const step=size*1.2;
+    const y=field.y+field.height+origins[0].size*(short ? .35:.09);
+    const fade=ease((63.46-b)/.54);
+    finalWish.style.fontSize=size+'px';
+    finalWish.style.left=cx+'px';
+    finalWish.style.top=y+'px';
+    finalWish.style.opacity=ease((b-59.08)/.44)*fade;
+    c.save();
+    shade(cx,y,step*4,size*1.23,.46*ease((b-58.89)/.63)*fade);
+    c.globalCompositeOperation='lighter';
+    for(let i=0;i<6;i++){
+      const letter=finalWish.children[i];
+      const age=b-58.58-i*.13;
+      const arrive=ease((age-.52)/.32),hop=lift((age-.56)/.61);
+      const x=cx+(i-2.5)*step;
+      letter.style.opacity=arrive;
+      letter.style.transform='translateY('+((1-arrive)*.38-hop*.105-(1-fade)*.25)+'em) scale('+(.7+.3*arrive+.17*hop)+')';
+      if(age<=0)continue;
+      const home=origins[i],from=chorus(i,b);
+      const tint=shows[i].colors[0];
+      if(age<1.16){
+        const dx=home.x+from.x-x,dy=home.y-from.y-y+home.size*from.scale*.24;
+        for(let j=0;j<20;j++){
+          const u=(age-j*.021)/.72;
+          if(u<=0||u>1)continue;
+          const px=x+dx*(1-ease(u)),py=y+dy*(1-u*u);
+          spark(px,py,weight*(2.85-j*.116),j? tint:white,(1-j/20)*unit((1-u)*7),!j);
+        }
+      }
+      if(hop>0)light(x,y,size*1.22,gold,hop*.92);
+      for(let k=0;k<10;k++){
+        const t=age-.67-k%3*.052;
+        if(t<=0||t>=1.48)continue;
+        const dx=Math.cos(k*11+i)*size*.84*t;
+        const dy=size*(t*t-t*(1.23+.92*Math.sin(k*21)));
+        spark(x+dx,y+dy,weight*.95,k%2?gold:tint,unit(1.48-t),k===1);
+      }
+    }
+    // A pin of light underlines the words and leaves a short golden wake.
+    const sweep=unit((b-60.3)/2.12),length=step*3.42;
+    for(let j=0;j<=68;j++){
+      const p=sweep-j/100;
+      if(p<0)break;
+      const py=y+size*(.56+.24*Math.sin(p*Math.PI));
+      spark(cx+(p*2-1)*length,py,weight*(j===0?2.2:.92),
+        gold,(1-j/69)*unit((1-sweep)*6)*fade,j===0);
+    }
+    for(const side of [-1,1]){
+      const x=cx+side*step*3.44;
+      const twinkle=1.65+.54*Math.sin(b*5+side);
+      spark(x,y,weight*twinkle,gold,ease(b-59.4)*fade,true);
+    }
+    c.restore();
+  }
   function foreground(b,lean){
     if(b>=40){
-      greeting.style.opacity=0;land();return;
+      greeting.style.opacity=0;land();dedication(b);return;
     }
     const i=Math.floor((b-16)/4),t=b-16-i*4;
     const x=solos[i].solo.x*width;
@@ -487,6 +739,7 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   }
   function finish(){
     land();
+    finalWish?.remove();finalWish=null;
     solos.length=0;greeting=null;
     hint.textContent=original;
   }

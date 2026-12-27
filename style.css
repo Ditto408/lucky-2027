@@ -478,6 +478,12 @@ h1{line-height:1;font-size:0}
   position:absolute;left:0;top:0;pointer-events:none;will-change:transform;
   filter:drop-shadow(0 5px 6px #170a414f) drop-shadow(0 0 13px var(--aura));
 }
+.final-wish{
+  position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none;
+  display:flex;color:#fff6c6;font:800 1em/1.16 var(--head);white-space:nowrap;
+  text-shadow:0 .055em .03em #733642,0 .07em .16em #361435,0 0 .36em #ffab40,0 0 .72em #ffae5273;
+}
+.final-wish span{width:1.2em;transform-origin:50% 70%}
 .mascot.in-flight .kitten{opacity:0}
 .mascot.in-flight:before{
   inset:4%;background:radial-gradient(ellipse,#fffcdf 1%,#ffe59b99 7%,#ffba5311 39%,transparent 70%);
