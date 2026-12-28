@@ -1,4 +1,6 @@
-@font-face{font-family:Lucky;src:url(assets/lucky.woff) format("woff");font-display:swap}
+/* The game face has one cut. Keep its natural strokes at every size:
+   browser-synthesized bold fills small counters, especially over bright shells. */
+@font-face{font-family:Lucky;src:url(assets/lucky.woff?v=2) format("woff");font-display:swap}
 :root{
   --ink:#771e1c;
   --gold:#ffd858;
@@ -107,7 +109,7 @@ nav{
 h1{line-height:1;font-size:0}
 .year{
   display:inline-flex;align-items:center;justify-content:center;gap:.56em;
-  font:850 clamp(17px,min(1.62vw,2.95 * var(--u)),36px)/1.35 var(--head);
+  font:400 clamp(17px,min(1.62vw,2.95 * var(--u)),36px)/1.35 var(--head);
   height:2em;color:#22487c;letter-spacing:.068em;
 }
 .year:before,.year:after{
@@ -116,7 +118,7 @@ h1{line-height:1;font-size:0}
 .logo{width:100%;height:auto;margin:calc(1.2 * var(--u)) auto 0;transform:rotate(-2deg);filter:drop-shadow(0 .6vh .55vh #34529333)}
 .tagline{
   font-size:clamp(15px,min(1.55vw,2.75 * var(--u)),36px);
-  letter-spacing:.065em;line-height:1.5;font-weight:750;
+  letter-spacing:.055em;line-height:1.5;font-weight:650;
   margin-top:calc(2.4 * var(--u));text-shadow:0 1px 5px #ffffffad;
 }
 .counter{
@@ -222,7 +224,7 @@ h1{line-height:1;font-size:0}
 #spin:active,#spin:disabled{box-shadow:inset 0 .08em .13em #b91e38,0 .11em .3em #41588a36}
 .caption{
   font-size:clamp(14px,min(1.37vw,2.1 * var(--u)),25px);letter-spacing:.055em;
-  color:#264476;line-height:1.55;margin-top:calc(3 * var(--u));font-weight:750;
+  color:#203f71;line-height:1.55;margin-top:calc(3 * var(--u));font-weight:650;
   text-shadow:0 1px 3px #fff;
 }
 #sky-link{
@@ -300,8 +302,8 @@ h1{line-height:1;font-size:0}
   color:var(--card-title);text-shadow:0 .055em var(--card-title-shadow);
 }
 .wish,#tip{
-  font-size:clamp(16px,min(4.3vw,2.3 * var(--u)),22px);line-height:1.68;font-weight:650;
-  margin-top:calc(1.45 * var(--u));white-space:pre-line;letter-spacing:.02em;
+  font-size:clamp(16px,min(4.3vw,2.3 * var(--u)),22px);line-height:1.68;font-weight:600;font-synthesis:none;
+  margin-top:calc(1.45 * var(--u));white-space:pre-line;letter-spacing:.035em;line-break:strict;text-wrap:balance;
 }
 .wish{user-select:text;-webkit-user-select:text}
 .tear{margin:calc(2.5 * var(--u)) -3%;border-bottom:2px dashed var(--card-ring)}
@@ -406,7 +408,7 @@ h1{line-height:1;font-size:0}
 .party-head{display:flex;justify-content:space-between;align-items:center;padding:0 1vw}
 .party-head h2{
   display:flex;align-items:center;gap:.53em;
-  font:700 clamp(17px,min(5vw,3 * var(--u)),33px)/1.3 var(--head);
+  font:400 clamp(17px,min(5vw,3 * var(--u)),33px)/1.3 var(--head);
   color:#fff;letter-spacing:.09em;
 }
 .party-head h2 span{font:900 1.14em/1 ui-rounded,"Trebuchet MS",sans-serif;letter-spacing:.035em}
@@ -415,7 +417,7 @@ h1{line-height:1;font-size:0}
 #party.premiere .mascot{transition:none}
 .sky-greeting{
   position:absolute;left:50%;width:max-content;pointer-events:none;opacity:0;
-  font:800 1em/1.35 var(--head);letter-spacing:.32em;padding-left:.32em;
+  font:400 1em/1.35 var(--head);letter-spacing:.32em;padding-left:.32em;
   color:#fff6cf;text-shadow:0 2px 5px #17124f,0 0 .4em #ff9946,0 0 .9em #ffc468;
 }
 .night-tool{
@@ -426,8 +428,8 @@ h1{line-height:1;font-size:0}
 .sky-wish{
   position:absolute;display:block;width:max-content;pointer-events:none;opacity:0;
   text-align:center;will-change:transform,opacity;
-  font:750 1em/1.38 ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
-  color:var(--light);text-shadow:0 1px 3px #090f42,0 0 .2em #101644,0 0 .52em var(--flare);
+  font:700 1em/1.38 ui-rounded,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--light);font-synthesis:none;text-shadow:0 1px 2px #090f42,0 0 .18em #101644,0 0 .52em var(--flare);
 }
 .sky-text{
   display:block;overflow-wrap:break-word;overflow-wrap:anywhere;line-break:strict;text-wrap:balance;
@@ -491,15 +493,10 @@ h1{line-height:1;font-size:0}
 }
 .final-wish{
   position:absolute;z-index:2;transform:translate(-50%,-50%);pointer-events:none;
-  display:flex;color:#fff6c6;font:800 1em/1.16 var(--head);white-space:nowrap;
+  display:flex;color:#fff6c6;font:400 1em/1.16 var(--head);font-synthesis:none;white-space:nowrap;
   text-shadow:0 .055em .03em #733642,0 .07em .18em #261132,0 0 .12em #2f1639,0 0 .4em #ffab40c9,0 0 .72em #ffae5273;
 }
 .final-wish span{width:1.14em;transform-origin:50% 70%}
-/* Keep the inner strokes of 愿 in 愿你闪闪发光 open on small screens. */
-.final-wish span:first-child{
-  font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
-  font-weight:700;font-synthesis:none;
-}
 #party .bank{transform-origin:center bottom}
 #party.extended .mascot:before{transition:opacity .42s}
 #party.giving .mascot:before{opacity:0}
@@ -528,7 +525,7 @@ h1{line-height:1;font-size:0}
 @media(max-width:339px){.party-sub span{display:none}}
 #party-again{
   --h:clamp(50px,7 * var(--u),76px);height:var(--h);min-width:calc(var(--h) * 3.46);
-  font:800 clamp(19px,2.6 * var(--u),30px)/1.2 var(--head);letter-spacing:.065em;gap:.55em;
+  font:400 clamp(19px,2.6 * var(--u),30px)/1.2 var(--head);letter-spacing:.065em;gap:.55em;
   background:#fff5bd;color:#26255a;border-radius:999px;
   box-shadow:0 4px 0 #f5c47d,0 8px 28px #17134780;transition:transform .17s;
 }
@@ -565,12 +562,16 @@ h1{line-height:1;font-size:0}
 .bless-send:disabled{background:#373e67;color:#bcc6e3}
 .bless-send:active{transform:translateY(2px)}
 #cancel-bless{min-height:44px;padding:0 20px;font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:5px}
-#bless-hint,#sent{font-size:clamp(12px,3.3vw,15px);font-weight:600;margin-top:10px;text-shadow:0 1px 5px #12143a}
+#bless-hint,#sent{
+  font-size:clamp(12px,3.3vw,15px);font-weight:600;line-height:1.5;line-break:strict;text-wrap:balance;
+  text-shadow:0 1px 3px #090d32,0 0 7px #101644;
+}
+#bless-hint{font-size:clamp(13px,3.3vw,15px);margin-top:10px}
 #bless-form.local-only #bless-hint{color:#ffda86}
 .delivery-line{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 .delivery-line:has(#sent:not(:empty)){padding-top:12px}
 #sent{margin:0}
-#sent:not(:empty){line-height:36px}
+#sent:not(:empty){padding-block:6px}
 .wish-options,.wish-options label{display:flex;align-items:center;justify-content:center;gap:8px}
 .wish-options label,#delivery-tools,#retry-wish{min-height:40px;cursor:pointer;font-size:14px;font-weight:600}
 .wish-options input{width:17px;height:17px;accent-color:#ffe996}
@@ -589,11 +590,11 @@ h1{line-height:1;font-size:0}
   border-radius:23px 23px 0 0;border-top:1px solid #fff2c74a;padding-bottom:var(--bottom)
 }
 .record-head{display:flex;align-items:center;justify-content:space-between;padding:4px 12px 3px 18px;border-bottom:1px solid #ffffff24}
-.record-head h2{font:700 19px/1.3 var(--head);color:var(--cream);letter-spacing:.05em}
+.record-head h2{font:400 19px/1.3 var(--head);color:var(--cream);letter-spacing:.05em}
 #record-dialog button{padding:0 10px;min-height:42px;color:#ffedaa;font-size:14px;font-weight:650}
 #record-dialog :focus-visible{outline:2px solid #ffe391;outline-offset:-2px;border-radius:8px}
 #record-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 18px;scrollbar-width:thin}
-#record-summary,.record-help{font-size:13px;color:#cbd0ee}
+#record-summary,.record-help{font-size:13px;color:#d9def6;line-height:1.6;line-break:strict}
 .record-help{margin-top:12px}
 #record-note:not(:empty){margin-bottom:10px;color:#ffedaa}
 #outbox>div{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid #ffffff24}
@@ -632,9 +633,9 @@ h1{line-height:1;font-size:0}
   .drift:after{top:21%;width:35vw;right:-18%}
   .collection{font-size:clamp(14px,1.9vw,18px);padding:0 .5em;gap:.3em}
   .intro h1{display:flex;flex-direction:column;align-items:center}
-  .year{font-size:clamp(14px,min(4.2vw,2.2 * var(--u)),28px);height:var(--tool)}
+  .year{font-size:clamp(15px,min(4.35vw,2.25 * var(--u)),28px);height:var(--tool)}
   .logo{width:min(82vw,36 * var(--u),490px);margin-top:max(10px,1.6 * var(--u))}
-  .tagline{margin-top:var(--u);font-size:clamp(13px,min(3.95vw,2.1 * var(--u)),22px);letter-spacing:.04em}
+  .tagline{margin-top:var(--u);font-size:clamp(14px,min(3.95vw,2.1 * var(--u)),22px);letter-spacing:.04em}
   .counter{height:100%;max-height:117vw;width:auto;max-width:88vw}
   #lineup{margin-bottom:calc(1.75 * var(--u))}
   #spin{
@@ -685,7 +686,7 @@ h1{line-height:1;font-size:0}
 @media(max-height:660px) and (max-aspect-ratio:11/10){
   #stage{gap:var(--u);--rail:min(82vw,43 * var(--u))}
   .logo{width:min(70vw,33 * var(--u));margin-top:6px}
-  .tagline{font-size:13px}
+  .tagline{font-size:14px}
   #lineup{margin-bottom:var(--u)}
   #hero{height:calc(20 * var(--u))}
   .caption{margin-top:11px}
@@ -744,7 +745,7 @@ h1{line-height:1;font-size:0}
   .party-sub{font-size:14px;margin-bottom:16px}
   #party{padding-top:calc(var(--top) + 8px);padding-bottom:calc(var(--bottom) + 14px)}
   #party-again{--h:44px;font-size:20px}
-  #sent:not(:empty){line-height:24px}
+  #sent:not(:empty){padding-block:2px}
 }
 /* A soft keyboard may leave less space than the layout viewport reports. */
 #party.composing{container-type:size;overflow:auto;overscroll-behavior:contain}
