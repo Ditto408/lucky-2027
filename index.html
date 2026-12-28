@@ -31,7 +31,7 @@
     @keyframes arrive{from{transform:translateY(3px) rotate(-8deg)}to{transform:translateY(-10px) rotate(8deg)}}
     @media(prefers-reduced-motion:reduce){#arrival svg{animation:none}}
   </style>
-  <link rel="preload" href="./style.css?v=78" as="style">
+  <link rel="preload" href="./style.css?v=79" as="style">
   <link rel="preload" href="./sound.js?v=60" as="script">
 </head>
 <body>
@@ -331,7 +331,7 @@
     }
     Promise.all([
       picture(new Image()),picture(document.querySelector('.toy')),picture(document.querySelector('.logo')),
-      resource('./style.css?v=78','link',el=>!!el.sheet),
+      resource('./style.css?v=79','link',el=>!!el.sheet),
       script('./capsules.js?v=68','toyEngine'),
       script('./worker/moderation.js?v=70','blessingPolicy').catch(()=>null),script('./app.js?v=76','startLuckyGame')
     ]).then(([sprites])=>{

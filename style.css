@@ -495,6 +495,11 @@ h1{line-height:1;font-size:0}
   text-shadow:0 .055em .03em #733642,0 .07em .18em #261132,0 0 .12em #2f1639,0 0 .4em #ffab40c9,0 0 .72em #ffae5273;
 }
 .final-wish span{width:1.14em;transform-origin:50% 70%}
+/* Keep the inner strokes of 愿 in 愿你闪闪发光 open on small screens. */
+.final-wish span:first-child{
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  font-weight:700;font-synthesis:none;
+}
 #party .bank{transform-origin:center bottom}
 #party.extended .mascot:before{transition:opacity .42s}
 #party.giving .mascot:before{opacity:0}
