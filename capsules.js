@@ -50,6 +50,12 @@ function toyEngine(machine, tank, canvas) {
   const rand=(a,b)=>mix(a,b,Math.random());
   const unit=u=>Math.min(1,Math.max(u,0));
   const tau=Math.PI*2;
+  // A second tap ramps the remaining spin into the shell-opening finish.
+  // The per-frame cap keeps egg-out and shell-open phases visible on slow frames.
+  const HURRY_RAMP=160;
+  const HURRY_RATE=5;
+  const HURRY_STEP=120;
+  const DROP_HOLD=1040;
   const colors=[
     ['#ff8a52','#f42e28','#af0415'], ['#fff67b','#ffbf0f','#ec6106'],
     ['#83fff3','#01c4ba','#07768f'], ['#ffafd4','#ff548a','#c3196c'],
@@ -69,6 +75,7 @@ function toyEngine(machine, tank, canvas) {
   const clock=sceneClock();
   let width,height,machineRect;
   let resizeFrame=0;
+  let activeSpin=null;
 
   // TW already exceeds the displayed glass on most phones, even at high DPR.
   const tankScale=Math.min(2,Math.max(1,(devicePixelRatio||1)*tank.clientWidth/TW));
@@ -231,11 +238,19 @@ function toyEngine(machine, tank, canvas) {
   for(let i=0;i<390;i++)advance(1/120);
   drawTank();
 
-  function animate(ms,render,done,maxStep=Infinity){
+  function animate(ms,render,done,maxStep=Infinity,session=null){
     let prev=performance.now(),elapsed=0;
     function tick(now) {
       const step=clamp(now-prev,0,maxStep);
-      elapsed=Math.min(ms,elapsed+step);
+      let advance=step;
+      if(session?.hurried){
+        const ramp=unit((now-session.hurriedAt)/HURRY_RAMP);
+        advance=Math.min(HURRY_STEP,step*(1+(HURRY_RATE-1)*ramp*ramp*(3-2*ramp)));
+        // Hold the exact egg-out frame for one tick so a hurried spin still
+        // shows the capsule at the chute before it lifts and opens.
+        if(elapsed<DROP_HOLD&&elapsed+advance>DROP_HOLD)advance=DROP_HOLD-elapsed;
+      }
+      elapsed=Math.min(ms,elapsed+advance);
       ctx.clearRect(0,0,width,height);render(elapsed/1000,Math.min(.066,step/1000));
       prev=now;
       if(elapsed>=ms){
@@ -243,6 +258,13 @@ function toyEngine(machine, tank, canvas) {
       }
     }
     clock.start(tick);
+  }
+
+  function hurrySpin(){
+    if(!activeSpin||activeSpin.hurried)return false;
+    activeSpin.hurried=true;
+    activeSpin.hurriedAt=performance.now();
+    return true;
   }
 
   function spin(index,onDrop,done){
@@ -264,6 +286,9 @@ function toyEngine(machine, tank, canvas) {
       size:rand(5,index===5?11:8.5),
       color:index===5?(i%2?'#ffe666':'#ff5a36'):flakes[i%flakes.length]
     }));
+    const session={hurried:false,hurriedAt:0};
+    activeSpin=session;
+    let settled=false;
     animate(1680,(s,dt)=>{
       if(!shake2&&s>.34){shake(1.08);shake2=true}
       if(!shake3&&s>.66){shake(.72);shake3=true}
@@ -358,13 +383,17 @@ function toyEngine(machine, tank, canvas) {
       }
       if(v<1)ctx.restore();
     },()=>{
+      if(settled)return;
+      settled=true;
+      if(activeSpin===session)activeSpin=null;
       resetMachine();
       for(let i=0;i<90;i++)advance(1/120);
       drawTank();done();
-    },135);
+    },135,session);
   }
 
   function celebrate(big,theme=0) {
+    activeSpin=null;
     const unitSize=Math.min(width,height);
     const palette=prizePalettes[theme]||flakes;
     const flecks=Array.from({length:big?107:54},(_,i)=>{
@@ -404,9 +433,10 @@ function toyEngine(machine, tank, canvas) {
     crank.style.removeProperty('transform');
   }
   function stop(){
+    activeSpin=null;
     clock.stop();
     resetMachine();
     ctx.clearRect(0,0,width,height);
   }
-  return {spin,celebrate,stop};
+  return {spin,celebrate,stop,hurrySpin};
 }

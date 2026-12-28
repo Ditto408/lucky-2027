@@ -6,10 +6,10 @@ const {test}=require('node:test');
 const repo=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(repo,file),'utf8').replace(/\r\n/g,'\n');
 const app=read('app.js'),policy=read('worker/moderation.js');
-const start=app.indexOf('  function savePendingBlessings(');
+const start=app.indexOf('  const policy=globalThis.blessingPolicy;');
 const end=app.indexOf('\n  syncBlessingPool();',app.indexOf('  async function flushPendingBlessings('));
 assert.ok(start>=0&&end>start);
-const script=new vm.Script(policy+'\n'+app.slice(start,end)+'\nthis.state=()=>({retryCount,flushingPending,feedLoading,feedRevision,refreshedAt})');
+const script=new vm.Script(policy+'\n'+app.slice(start,end)+'\nthis.state=()=>({flushingPending,feedLoading,feedRevision,refreshedAt})');
 const feedKey='lucky-sheep-2027.public-blessings.v2',legacyKey='lucky-sheep-2027.gh-blessings.v1';
 const clientKey='lucky-sheep-2027.blessing-client.v1';
 const now0=Date.parse('2027-01-01T00:00:00Z');
@@ -23,12 +23,13 @@ function harness(responses,queue=['新年好'],opts={}){
   const ctx=vm.createContext({
     Date:class extends Date {static now(){return now}},
     AbortController:opts.legacy?undefined:AbortController,
-    navigator:{onLine:!opts.offline},pendingBlessings:[...queue],flushingPending:false,
+    navigator:{onLine:!opts.offline},pendingBlessings:[],flushingPending:false,
     lastSubmit:{text:queue.at(-1),revision:1},messageRevision:1,party:{hidden:false},$:()=>sent,
-    myBlessings:[],sharedBlessings:[],feedLoading:false,pendingBlessKey:'pending',
+    myBlessings:[],sharedBlessings:[],feedLoading:false,pendingBlessKey:'pending',myBlessKey:'mine.v2',oldPersonalKey:'mine.v1',document:{hidden:false},
     BLESSING_API:'worker',defaultBlessings:[],sky:{setBlessings(){}},
     crypto:opts.legacy?undefined:require('node:crypto').webcrypto,
-    localStorage:opts.blocked?{setItem:blocked,getItem:blocked}:{setItem:(k,v)=>storage.set(k,v),getItem:k=>storage.get(k)||null},
+    localStorage:opts.blocked?{setItem:blocked,getItem:blocked}:{setItem:(k,v)=>opts.refuseJobs&&k.includes(".outbox.")?blocked():storage.set(k,v),getItem:k=>storage.get(k)||null,
+      removeItem:opts.refuseRemoval?blocked:k=>storage.delete(k),key:i=>Array.from(storage.keys())[i],get length(){return storage.size}},
     setTimeout(fn,ms){timers.set(++inc,{fn,due:now+ms});return inc},
     clearTimeout:id=>timers.delete(id),
     async fetch(url,init={}){
@@ -39,6 +40,7 @@ function harness(responses,queue=['新年好'],opts={}){
     }
   });
   script.runInContext(ctx);
+  for(const text of queue)ctx.lastSubmit.id=ctx.enqueueWish(text)?.id;
   const waits=()=>[...timers.values()].map(t=>t.due-now).sort((a,b)=>a-b);
   const advance=async ms=>{
     const finish=now+ms;
@@ -60,6 +62,33 @@ test('html loads shared wish helpers before the app and scripts parse',()=>{
   new vm.Script(app);
   new vm.Script(read('keepsake.js'));
   assert.match(html,/连续扭6次，解锁专属烟花秀/);
+});
+test('draws boot without any sky scripts and failed night assets can be retried in place',async()=>{
+  const html=read('index.html'),boot=html.slice(html.indexOf('  (()=>{\n    const notice'),html.lastIndexOf('</script>'));
+  const notice={querySelector:()=>({})},seen=[];
+  class Image{complete=true;naturalWidth=50;getAttribute(){return ''}}
+  let blocked=true,started=0,loadNight;
+  const ctx=vm.createContext({Image,setTimeout,clearTimeout,document:{
+    getElementById:()=>notice,querySelector:()=>new Image(),
+    documentElement:{classList:{add(){}},style:{setProperty(){}}},
+    createElement:()=>({remove(){}}),head:{append(el){
+      if(el.href){el.sheet=true;el.onload();return}
+      const name=el.src.split('?')[0];seen.push(name);
+      if(blocked&&name==='./festival.js'){el.onerror();return}
+      const globalName={'./app.js':'startLuckyGame','./capsules.js':'toyEngine','./sound.js':'gameSound',
+        './worker/moderation.js':'blessingPolicy','./sky.js':'fireworkSky','./festival.js':'festivalActs',
+        './wish-pool.js':'createWishPool'}[name];
+      ctx[globalName]=name==='./app.js'?(_a,_b,_c,getNight)=>{started++;loadNight=getNight}:true;
+      el.onload();
+    }}
+  }});
+  ctx.window=ctx;
+  vm.runInContext(boot,ctx);await tick();
+  assert.equal(started,1);assert.equal(seen.includes('./sky.js'),false);
+  await assert.rejects(loadNight(),/festival/);
+  blocked=false;await loadNight();
+  assert.equal(ctx.festivalActs,true);assert.equal(started,1);
+  assert.equal(seen.filter(s=>s==='./sky.js').length,1);
 });
 test('a late confirmation can offer the current wish without printing a different queued one',async()=>{
   const x=harness([ok,ok],['排在前面的祝福','最新祝福']);
@@ -123,8 +152,9 @@ test('ack, rate spacing, queue persistence and duplicate do not overstate delive
   const x=harness([ok,Response.json({ok:true,deduplicated:true})],['新年好','平安']);
   await Promise.all([x.flush(),x.flush()]);
   assert.equal(x.calls.length,1);assert.deepEqual(x.waits(),[6250]);
-  assert.deepEqual(JSON.parse(x.storage.get('pending')),['平安']);assert.equal(x.sent.textContent,'');
-  assert.equal(x.ctx.state().retryCount,0);
+  assert.deepEqual(Array.from(harness([],[],{storage:x.storage}).ctx.pendingBlessings,j=>j.text),['平安']);
+  assert.equal(x.sent.textContent,'');
+  assert.equal(x.ctx.pendingBlessings[0].attempts,0);
   await x.advance(6250);assert.equal(x.calls.length,2);assert.equal(x.ctx.pendingBlessings.length,0);
   assert.equal(x.ctx.state().feedRevision,1);assert.match(x.sent.textContent,/不重复发布/);
   assert.equal(x.ctx.sharedBlessings.length,1);assert.deepEqual(x.waits(),[]);
@@ -132,7 +162,7 @@ test('ack, rate spacing, queue persistence and duplicate do not overstate delive
 test('a second submission just after success waits only residual interval',async()=>{
   const x=harness([ok,ok]);await x.flush();assert.match(x.sent.textContent,/祝福已升空，正在飞向大家的夜空/);
   assert.equal(x.ctx.lastSubmit.published,true);
-  await x.advance(1450);x.ctx.pendingBlessings.push('快乐');await x.flush();
+  await x.advance(1450);x.ctx.enqueueWish('快乐');await x.flush();
   assert.deepEqual(x.waits(),[4800]);await x.advance(4800);assert.equal(x.calls.length,2);
 });
 test('offline pause, moderation and resumption',async()=>{
@@ -147,7 +177,7 @@ test('bounded backoff retains queue and retries at next entry',async()=>{
   for(const delay of [3000,6000,12000,24000]){assert.deepEqual(x.waits(),[delay]);await x.advance(delay)}
   assert.deepEqual(x.waits(),[]);assert.equal(x.ctx.pendingBlessings.length,1);
   assert.match(x.sent.textContent,/下次进入时重试/);
-  await x.flush();assert.equal(x.ctx.pendingBlessings.length,0);
+  await x.ctx.resumePending();assert.equal(x.ctx.pendingBlessings.length,0);
 });
 test('a cached Worker feed survives timeout and invalid responses without reading GitHub',async()=>{
   const x=harness([Response.json({items:['平安']}),stall,new Response('{'),Response.json({items:[null]}),
@@ -178,13 +208,15 @@ test('a confirmed queued wish survives reload before the first feed refresh',asy
 });
 test('client identifier is stable per browser, separate between browsers and sent only on POST',async()=>{
   const storage=new Map([[clientKey,'bad id']]);
-  const a=harness([ok],undefined,{storage}),b=harness([ok],undefined,{storage});
+  const a=harness([ok],undefined,{storage}),b=harness([ok],['另一个窗口'],{storage});
   const other=harness([ok]);
   await a.flush();await b.flush();await other.flush();
   const body=JSON.parse(a.calls[0].init.body);
   assert.match(body.clientId,/^[0-9a-f]{32}$/);
-  assert.deepEqual(body,{text:'新年好',clientId:storage.get(clientKey)});
+  assert.match(body.submissionId,/^[0-9a-f]{32}$/);
+  assert.deepEqual(body,{text:'新年好',clientId:storage.get(clientKey),submissionId:body.submissionId});
   assert.equal(JSON.parse(b.calls[0].init.body).clientId,body.clientId);
+  assert.notEqual(JSON.parse(b.calls[0].init.body).submissionId,body.submissionId);
   assert.notEqual(JSON.parse(other.calls[0].init.body).clientId,body.clientId);
 });
 for(const legacy of [false,true])test('blocked storage preserves client ID across retries, legacy='+legacy,async()=>{
@@ -199,4 +231,275 @@ test('late GET cannot replace an acknowledged POST',async()=>{
   const x=harness([()=>new Promise(r=>{finish=r}),ok]);
   const running=x.load();await x.flush();finish(Response.json({items:['过期']}));await running;
   assert.equal(x.ctx.sharedBlessings[0],'新年好');assert.deepEqual(x.waits(),[]);
+});
+test('a waiting or exhausted wish never blocks a later eligible wish',async()=>{
+  const fail=()=>new Response(null,{status:503});
+  const x=harness([fail,ok,fail,fail,fail,fail,ok],['第一条','第二条']);
+  await x.flush();
+  assert.equal(x.calls.length,2);assert.equal(x.ctx.myBlessings[0],'第二条');
+  await x.advance(6250+6000+12000+24000);
+  assert.equal(x.ctx.pendingBlessings[0].attempts,5);
+  x.ctx.enqueueWish('第三条');await x.flush();
+  assert.equal(x.ctx.myBlessings[0],'第三条');
+  assert.equal(x.ctx.pendingBlessings.length,1);
+});
+test('only confirmed public text survives in the automatic personal pool',async()=>{
+  const storage=new Map([['lucky-sheep-2027.my-blessings.v1','["联系我 13800138000"]']]);
+  const x=harness([new Response(null,{status:422}),ok],['别收录我','幸福安康'],{storage});
+  assert.ok(!x.ctx.enqueueWish('联系我 13800138000'));
+  assert.equal(x.ctx.myBlessings.length,0);
+  await x.flush();
+  assert.deepEqual(Array.from(harness([],[],{storage}).ctx.myBlessings),['幸福安康']);
+});
+test('independent records survive concurrent tabs, legacy upgrade, cancellation and reload',async()=>{
+  const storage=new Map([['pending','["第一条","联系我 13800138000"]']]);
+  const a=harness([],[],{storage}),b=harness([],[],{storage});
+  assert.equal(storage.has('pending'),false);
+  assert.equal(a.ctx.pendingBlessings.length,1);
+  const two=a.ctx.enqueueWish('第二条'),three=b.ctx.enqueueWish('第三条');
+  const c=harness([ok],[],{storage});
+  assert.equal(c.ctx.pendingBlessings.length,3);
+  c.ctx.cancelPending(two.id);
+  await c.flush();
+  const d=harness([ok],[],{storage});
+  assert.deepEqual(Array.from(d.ctx.pendingBlessings,j=>j.id),[three.id]);
+  await d.flush();assert.equal(JSON.parse(d.calls[0].init.body).submissionId,three.id);
+  await a.flush();assert.equal(a.calls.length,0);
+});
+test('retries reuse their submission ID across reload and a blocked store makes no durability promise',async()=>{
+  const fail=()=>new Response(null,{status:503});
+  const a=harness([fail]);await a.flush();
+  const b=harness([ok],[],{storage:a.storage});await b.flush();
+  assert.equal(JSON.parse(a.calls[0].init.body).submissionId,JSON.parse(b.calls[0].init.body).submissionId);
+  const x=harness([fail,fail,fail,fail,fail],undefined,{blocked:true});await x.flush();
+  await x.advance(45000);assert.doesNotMatch(x.sent.textContent,/下次进入/);
+  assert.match(x.sent.textContent,/本页/);
+});
+test('a stale edge response is refreshed sooner than a fresh feed',async()=>{
+  const x=harness([Response.json({items:['旧祝福']},{headers:{'X-Cache':'STALE'}}),Response.json({items:['最新祝福']})],[]);
+  await x.load();await x.advance(15000);await x.load();
+  assert.equal(x.ctx.sharedBlessings[0],'最新祝福');
+});
+test('explicit private mode and filtered text play once, bypass storage, queue, poster and replay',async()=>{
+  for(const [text,privateMode] of [['愿你常欢喜',true],['联系我 13800138000',false]]){
+    const x=harness([],[]),plays=[],elements={'private-wish':{checked:privateMode},'party-again':{focus(){}},sent:x.sent,'retry-wish':{}};
+    Object.assign(x.ctx,{blessInput:{value:text},$:id=>elements[id],haptic(){},sound:null,setComposing(){},
+      sky:{burstBlessing:s=>plays.push(s)}});
+    vm.runInContext(app.slice(app.indexOf('  function cleanWish('),app.indexOf('  function finishSpin(')),x.ctx);
+    x.ctx.submitBlessing();
+    assert.deepEqual(plays,[text]);assert.equal(x.ctx.blessInput.value,'');
+    assert.equal(x.ctx.pendingBlessings.length,0);assert.equal(x.ctx.myBlessings.length,0);
+    assert.equal(x.storage.size,0);assert.equal(x.calls.length,0);
+    assert.equal(elements['retry-wish'].hidden,true);assert.equal(x.ctx.lastSubmit.text,'');
+  }
+});
+test('an explicit server delay survives reconnect, ordinary backoff resumes immediately',async()=>{
+  const x=harness([new Response(null,{status:503}),ok]);await x.flush();
+  await x.ctx.resumePending();assert.equal(x.calls.length,2);
+  const y=harness([new Response(null,{status:503,headers:{'Retry-After':'45'}}),ok]);
+  await y.flush();await y.ctx.resumePending();assert.deepEqual(y.waits(),[45000]);
+});
+
+const jobKey='lucky-sheep-2027.outbox.v2.';
+const busy=(status=503,after='')=>new Response(null,{status,headers:{'Retry-After':after}});
+test('clear history alone, stop all alone, or clear both preserve unrelated data',async()=>{
+  for(const action of ['history','stop','all']){
+    const storage=new Map([['mine.v2','["已发表"]'],['mine.v1','["旧版"]'],[clientKey,'e'.repeat(32)],['other','keep']]);
+    const a=harness([ok],['还没发表'],{storage,offline:true});
+    const result=a.ctx.manageRecords(action);
+    assert.ok(result.ok);assert.equal(result.remaining,action==='history'?1:0);
+    assert.equal(storage.get(clientKey),'e'.repeat(32));assert.equal(storage.get('other'),'keep');
+    const b=harness([ok],[],{storage});
+    assert.equal(b.ctx.myBlessings.length,action==='stop'?1:0);
+    assert.equal(storage.has('mine.v1'),action==='stop');
+    await b.flush();assert.equal(b.calls.length,action==='history'?1:0);
+    if(action==='history')assert.deepEqual(JSON.parse(storage.get('mine.v2')),['还没发表']);
+  }
+});
+test('late success and failure cannot undo cancellation, even with a new job and an old timer',async()=>{
+  for(const result of [ok,()=>busy(429,'45')]){
+    let finish;
+    const a=harness([()=>new Promise(resolve=>finish=resolve),ok],['旧任务']);
+    const sending=a.flush();await tick();
+    const b=harness([],[],{storage:a.storage});
+    assert.ok(b.ctx.manageRecords('all').ok);
+    const next=b.ctx.enqueueWish('新任务');
+    finish(result());await sending;await a.advance(60000);
+    assert.equal(a.calls.filter(c=>JSON.parse(c.init.body).text==='旧任务').length,1);
+    assert.ok(!a.ctx.lastSubmit.published);
+    assert.ok(!a.ctx.myBlessings.includes('旧任务'));
+    assert.ok(!a.storage.has('mine.v2')||!JSON.parse(a.storage.get('mine.v2')).includes('旧任务'));
+    assert.ok(a.storage.has(jobKey+next.id)||a.ctx.myBlessings.includes('新任务'));
+    assert.match(a.sent.textContent,/停止|清除/);
+  }
+});
+test('cancelled retry never restarts after offline, storage events or refresh',async()=>{
+  const a=harness([()=>busy()],['晚安']);await a.flush();
+  const b=harness([],[],{storage:a.storage});b.ctx.manageRecords('all');
+  await a.advance(60000);await a.ctx.resumePending();
+  const reloaded=harness([],[],{storage:a.storage});await reloaded.flush();
+  assert.equal(a.calls.length,1);assert.equal(reloaded.calls.length,0);
+  assert.equal(a.ctx.pendingBlessings.length,0);
+});
+test('failed legacy migration and blocked writes never claim durable cleanup',()=>{
+  const a=harness([],['新愿望'],{blocked:true});
+  assert.equal(a.ctx.manageRecords('all').ok,false);assert.equal(a.ctx.pendingBlessings.length,0);
+  const b=harness([],[],{storage:new Map([['pending','["未迁移"]']])});
+  b.storage.set('pending','["未迁移"]');b.ctx.localStorage.removeItem=()=>{throw Error('denied')};
+  assert.equal(b.ctx.manageRecords('all').ok,false);
+  assert.equal(b.ctx.pendingBlessings.length,0);
+});
+for(const [kind,response,pattern,published] of [
+  ['public',ok,/飞向大家/,true],['dedup',()=>Response.json({ok:true,deduplicated:true}),/不重复发布/,true],
+  ['replay',()=>Response.json({ok:true,replayed:true}),/没有重复发布/,true],
+  ['rejected',()=>Response.json({moderated:true,reason:'link_not_allowed'},{status:422}),/仅自己可见/,false],
+  ['failed',()=>new Response(null,{status:400}),/未确认公开/,false],
+  ['stop',null,/停止/,false]
+])test('two pages synchronize the matching result once: '+kind,async()=>{
+  const a=harness([()=>busy()],['跨页心愿']);await a.flush();
+  const id=a.ctx.lastSubmit.id;let offered=0;a.ctx.lastSubmit.onPublish=()=>offered++;
+  const b=harness(response?[response]:[],[],{storage:a.storage});
+  if(response)await b.flush();else b.ctx.cancelPending(id);
+  a.ctx.syncDelivery();a.ctx.syncDelivery();await a.advance(7000);
+  assert.equal(a.calls.length,1);assert.equal(b.calls.length,response?1:0);
+  assert.match(a.sent.textContent,pattern);assert.equal(a.ctx.pendingBlessings.length,0);
+  assert.equal(!!a.ctx.lastSubmit.published,published);assert.equal(offered,Number(published));
+  assert.equal(a.ctx.myBlessings.length,Number(published));
+  for(const [k,v] of a.storage)if(![feedKey,'mine.v2'].includes(k))assert.ok(!v.includes('跨页心愿'));
+  b.ctx.manageRecords('all');a.ctx.syncDelivery();
+  assert.ok(!a.ctx.lastSubmit.published);assert.equal(a.ctx.myBlessings.length,0);
+});
+test('unrelated receipt and missing key never confirm last submit, even for identical text',async()=>{
+  const a=harness([],['同样的字']);const missing=a.ctx.lastSubmit.id;a.storage.delete(jobKey+missing);
+  const b=harness([ok],['同样的字'],{storage:a.storage});await b.flush();
+  a.ctx.syncDelivery();assert.ok(!a.ctx.lastSubmit.published);
+  assert.doesNotMatch(a.sent.textContent,/飞向大家/);
+});
+test('previous id never overwrites newer submission or private mode',async()=>{
+  for(const current of [{text:'',ts:0},{id:'d'.repeat(32),text:'新提交',revision:2}]){
+    const a=harness([],['旧提交']),b=harness([ok],[],{storage:a.storage});
+    a.ctx.lastSubmit=current;a.sent.textContent='当前消息';await b.flush();a.ctx.syncDelivery();
+    assert.equal(a.sent.textContent,'当前消息');assert.ok(!current.published);
+  }
+});
+test('two pending responses for the same id converge without a second history entry',async()=>{
+  let finish;const a=harness([()=>new Promise(r=>finish=r)],['一路有光']);
+  const b=harness([ok],[],{storage:a.storage});const request=a.flush();await tick();await b.flush();
+  finish(busy());await request;
+  assert.equal(a.ctx.pendingBlessings.length,0);assert.equal(a.ctx.lastSubmit.published,true);
+  assert.deepEqual([...a.ctx.myBlessings],['一路有光']);assert.deepEqual(a.waits(),[]);
+});
+test('429 deadline survives refresh, manual and reconnect attempts, with stable submission id',async()=>{
+  const a=harness([()=>busy(429,'45')]);await a.flush();
+  const b=harness([ok],[],{storage:a.storage});await b.advance(15000);await b.ctx.resumePending();
+  assert.deepEqual(b.waits(),[30000]);assert.equal(b.calls.length,0);
+  await b.advance(29000);await b.ctx.resumePending();assert.equal(b.calls.length,0);
+  await b.advance(1000);assert.equal(b.calls[0].at,now0+45000);
+  assert.equal(JSON.parse(b.calls[0].init.body).submissionId,JSON.parse(a.calls[0].init.body).submissionId);
+});
+test('429 constrains the same client even after cancellation, but a 503 delays only that id',async()=>{
+  const a=harness([()=>busy(429,'45')]);await a.flush();
+  const b=harness([ok],[],{storage:a.storage});b.ctx.manageRecords('stop');b.ctx.enqueueWish('另一条');
+  await b.flush();assert.equal(b.calls.length,0);await b.advance(45000);assert.equal(b.calls.length,1);
+  const c=harness([()=>busy(503,new Date(now0+45000).toUTCString())]);await c.flush();
+  const d=harness([ok,ok],['另一条'],{storage:c.storage});await d.flush();
+  assert.equal(JSON.parse(d.calls[0].init.body).text,'另一条');await d.advance(45000);
+  assert.equal(JSON.parse(d.calls[1].init.body).text,'新年好');
+});
+test('pending in an existing tab observes a remote deadline before sending',async()=>{
+  const a=harness([()=>busy(503,'45')]),b=harness([ok],[],{storage:a.storage});
+  await a.flush();await b.flush();assert.equal(b.calls.length,0);assert.deepEqual(b.waits(),[45000]);
+  await b.advance(45000);assert.equal(b.calls.length,1);
+});
+test('visible feed schedules from response and uses residual TTL without overlapping or rearming after leave',async()=>{
+  const fresh=()=>Response.json({items:['平安']});let release;
+  const x=harness([()=>new Promise(r=>release=r),fresh,fresh],[]);
+  x.ctx.refreshWhileVisible();await x.advance(250);release(fresh());await tick();
+  await x.advance(57750);x.ctx.refreshWhileVisible();x.ctx.refreshWhileVisible();
+  await x.advance(2249);assert.equal(x.calls.length,1);await x.advance(1);assert.equal(x.calls.length,2);
+  x.ctx.document.hidden=true;x.ctx.refreshWhileVisible();await x.advance(125000);
+  assert.equal(x.calls.length,2);
+  x.ctx.document.hidden=false;x.ctx.refreshWhileVisible();await tick();assert.equal(x.calls.length,3);
+  let late;const y=harness([()=>new Promise(r=>late=r)],[]);
+  y.ctx.refreshWhileVisible();y.ctx.refreshWhileVisible(true);y.ctx.party.hidden=true;
+  late(fresh());await tick();await y.advance(125000);assert.equal(y.calls.length,1);assert.deepEqual(y.waits(),[]);
+});
+test('stale and failed visible refreshes never busy-loop',async()=>{
+  const a=harness([Response.json({items:['保留我']},{headers:{'X-Cache':'STALE'}}),()=>busy(),ok],[]);
+  a.ctx.refreshWhileVisible();await tick();await a.advance(11999);assert.equal(a.calls.length,1);
+  await a.advance(1);assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'保留我');
+  await a.advance(59000);assert.equal(a.calls.length,2);
+});
+
+test('server deadline wins over stale storage notices and does not leak to unrelated jobs',async()=>{
+  const a=harness([()=>busy(503,'45'),ok]);await a.flush();
+  const job=a.ctx.pendingBlessings[0],key=[...a.storage.keys()].find(k=>k.includes('.wait.'));
+  assert.deepEqual(JSON.parse(a.storage.get(key)),{serverUntil:now0+45000});
+  await a.advance(15000);a.storage.set(key,JSON.stringify({serverUntil:now0+17000}));
+  a.ctx.syncDelivery();a.ctx.retryJob(job);await a.flush();
+  await a.advance(29000);assert.equal(a.calls.length,1);
+  await a.advance(1000);assert.equal(a.calls.length,2);assert.ok(!a.storage.has(key));
+  assert.equal(a.calls[1].at-now0,45000);
+});
+test('deadline fallback for invalid or expired dates, bounded seconds and storage refusal',async()=>{
+  for(const [after,ms] of [['-123',3000],['invalid',3000],[new Date(now0-1000).toUTCString(),3000],['3601',3600000]]){
+    const a=harness([()=>busy(503,after)]);await a.flush();assert.deepEqual(a.waits(),[ms]);
+  }
+  const b=harness([()=>busy(429,'45'),ok],undefined,{blocked:true});await b.flush();
+  await b.advance(15000);await b.ctx.resumePending();assert.deepEqual(b.waits(),[30000]);
+  await b.advance(30000);assert.equal(b.calls.length,2);
+});
+test('a stopped job cannot be restored from a failed deletion when the status cache ages out',async()=>{
+  const a=harness([],['不再公开']);
+  const remove=a.ctx.localStorage.removeItem;
+  a.ctx.localStorage.removeItem=k=>{if(k.startsWith(jobKey))throw Error('no delete');remove(k)};
+  assert.equal(a.ctx.manageRecords('stop').ok,false);
+  await a.advance(86400001);a.ctx.syncDelivery();assert.equal(a.ctx.pendingBlessings.length,0);
+});
+test('history clear revokes a displayed confirmation even when the reset marker cannot be written',async()=>{
+  const a=harness([ok]);await a.flush();assert.ok(a.ctx.lastSubmit.published);
+  const b=harness([],[],{storage:a.storage});b.ctx.localStorage.setItem=()=>{throw Error('quota')};
+  assert.equal(b.ctx.manageRecords('history').ok,false);a.ctx.syncDelivery();
+  assert.ok(!a.ctx.lastSubmit.published);assert.deepEqual([...a.ctx.myBlessings],[]);
+});
+test('retrying a fresh public duplicate still requires a receipt for this submission',async()=>{
+  const a=harness([()=>busy()],[]);
+  const x=a.ctx,plays=[],els={'private-wish':{checked:false},'party-again':{focus(){}},sent:a.sent,'retry-wish':{}};
+  Object.assign(x,{blessInput:{value:'同文在公共列表'},$:id=>els[id],haptic(){},sound:null,setComposing(){},
+    sky:{burstBlessing:s=>plays.push(s),setBlessings(){}},sharedBlessings:['同文在公共列表']});
+  vm.runInContext('refreshedAt=Date.now();\n'+app.slice(app.indexOf('  function cleanWish('),app.indexOf('  function finishSpin(')),x);
+  x.submitBlessing();await tick();assert.equal(plays.length,1);assert.equal(a.calls.length,1);
+  assert.ok(!x.lastSubmit.published);assert.equal(x.myBlessings.length,0);
+});
+
+test('stopping in another tab also disarms a legacy job whose migration could not be saved',async()=>{
+  const storage=new Map([['pending','["旧格式心愿"]']]);
+  const a=harness([ok],[],{storage,refuseJobs:true});
+  assert.equal(a.ctx.pendingBlessings[0].saved,false);
+  const b=harness([],[],{storage});
+  assert.ok(b.ctx.manageRecords('all').ok);
+  await a.ctx.resumePending();assert.equal(a.calls.length,0);assert.equal(a.ctx.pendingBlessings.length,0);
+});
+test('a failed legacy deletion cannot cause a second migration of a stopped wish',async()=>{
+  const storage=new Map([['pending','["旧待发"]']]);
+  const a=harness([],[],{storage,refuseRemoval:true});
+  assert.equal(a.ctx.manageRecords('stop').ok,false);
+  const b=harness([ok],[],{storage});await b.flush();
+  assert.equal(b.calls.length,0);assert.equal(b.ctx.pendingBlessings.length,0);
+});
+test('lock service unavailable falls back to the same guarded id and deadline',async()=>{
+  const a=harness([ok]);const id=a.ctx.lastSubmit.id;
+  a.ctx.navigator.locks={request:async()=>{throw Error('denied')}};
+  await a.flush();assert.equal(a.calls.length,1);assert.ok(a.ctx.lastSubmit.published);
+  assert.equal(JSON.parse(a.calls[0].init.body).submissionId,id);
+});
+
+test('reconnect during a failing GET refreshes once after the failed request settles',async()=>{
+  let finish;
+  const a=harness([()=>new Promise(r=>finish=r),()=>Response.json({items:['重连成功']})],[]);
+  const first=a.ctx.refreshWhileVisible();
+  const joined=a.ctx.refreshWhileVisible(true),again=a.ctx.refreshWhileVisible(true);
+  assert.equal(a.calls.length,1);finish(busy());await Promise.all([first,joined,again]);
+  assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'重连成功');
+  assert.deepEqual(a.waits(),[60000]);
 });

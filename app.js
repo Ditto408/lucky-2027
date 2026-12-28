@@ -1,4 +1,4 @@
-function startLuckyGame(spriteImg,getArt,audio){
+function startLuckyGame(spriteImg,getArt,audio,getNight){
   'use strict';
   const $=id=>document.getElementById(id);
   // The Worker owns both public reads and writes.
@@ -30,7 +30,8 @@ function startLuckyGame(spriteImg,getArt,audio){
     localStorage.removeItem('lucky-sheep-2027.collection.v1');
     localStorage.removeItem('lucky-cat-2027.collection.v1');
   }catch{}
-  const myBlessKey='lucky-sheep-2027.my-blessings.v1';
+  const myBlessKey='lucky-sheep-2027.my-blessings.v2';
+  const oldPersonalKey='lucky-sheep-2027.my-blessings.v1';
   const pendingBlessKey='lucky-sheep-2027.pending-blessings.v1';
   const urlParams=new URLSearchParams(location.search);
   if(urlParams.has('reset')||urlParams.has('fresh')){
@@ -41,8 +42,6 @@ function startLuckyGame(spriteImg,getArt,audio){
     }catch{}
   }
   let myBlessings=[], pendingBlessings=[];
-  try{const arr=JSON.parse(localStorage.getItem(myBlessKey)||'[]');if(Array.isArray(arr))myBlessings=arr.filter(s=>typeof s==='string'&&s.trim())}catch{}
-  try{const arr=JSON.parse(localStorage.getItem(pendingBlessKey)||'[]');if(Array.isArray(arr))pendingBlessings=arr.filter(s=>typeof s==='string'&&s.trim()).slice(0,10)}catch{}
   let sharedBlessings=[], feedLoading=false, flushingPending=false, lastSubmit={text:'',ts:0};
 
   let rolling=false, last, focusBefore, timer, copyTimer, saveTimer, resetTimer, currentId=null, resetArmed=false;
@@ -70,9 +69,16 @@ function startLuckyGame(spriteImg,getArt,audio){
   const themeColor=document.querySelector('meta[name="theme-color"]');
   const dayColor=themeColor.content;
   const engine=toyEngine(machine,$('tank'),$('effects'));
-  const sky=fireworkSky($('sky'),$('night-sky'),{
-    nightBeat:()=>sound?.nightBeat(),bloom:level=>sound?.bloom(level)
-  });
+  let sky,opening=0;
+  async function prepareSky(){
+    if(sky)return;
+    await getNight();
+    if(sky)return;
+    sky=fireworkSky($('sky'),$('night-sky'),{
+      nightBeat:()=>sound?.nightBeat(),bloom:level=>sound?.bloom(level)
+    },tapNight);
+    syncBlessingPool();
+  }
   const nightClouds=new Image();
   // History stores only which screen is open. A fresh document never
   // inherits a collection or an unlocked screen from a previous visit.
@@ -82,9 +88,6 @@ function startLuckyGame(spriteImg,getArt,audio){
 
   function haptic(pattern){
     if(!document.hidden&&navigator.vibrate)try{navigator.vibrate(pattern)}catch{}
-  }
-  function savePendingBlessings(){
-    try{localStorage.setItem(pendingBlessKey,JSON.stringify(pendingBlessings))}catch{}
   }
   const policy=globalThis.blessingPolicy;
   const reasons={
@@ -135,10 +138,10 @@ function startLuckyGame(spriteImg,getArt,audio){
     // Keep the original submissions and unrelated messages intact.
     const shortFortune=s=>/^愿你今年数钱数到手酸[，,\s]*花钱不用再?做阅读理解[呀啦啊！!。.\s]*$/.test(s)?cards[0][3]:s;
     // A successful post also comes back in the public feed. Count it only once.
-    const mine=new Set([...myBlessings,...pendingBlessings].map(s=>shortFortune(s.trim())));
+    const mine=new Set(myBlessings.map(s=>shortFortune(s.trim())));
     const shared=[...new Set(sharedBlessings.map(s=>shortFortune(s.trim())))].filter(s=>!mine.has(s));
     if(shared.length<6)shared.push(...defaultBlessings.filter(s=>!mine.has(s)));
-    sky.setBlessings(shared,[...mine]);
+    sky?.setBlessings(shared,[...mine]);
   }
   const feedCacheKey='lucky-sheep-2027.public-blessings.v2';
   const feedTTL=60000;
@@ -167,21 +170,35 @@ function startLuckyGame(spriteImg,getArt,audio){
       const {res,data}=await fetchJsonWithTimeout(BLESSING_API,{cache:'no-store'});
       if(!res.ok||!Array.isArray(data?.items)||data.error||data.items.some(s=>typeof s!=='string'))return;
       // An earlier GET can finish after the POST confirming a new wish.
-      if(revision!==feedRevision)return;
+      if(revision!==feedRevision)return true;
       sharedBlessings=publicItems(data.items);
-      refreshedAt=Date.now();
-      storeFeed();
+      const stale=res.headers.get('X-Cache')==='STALE';
+      refreshedAt=Date.now()-(stale?feedTTL-12000:0);
+      storeFeed();return true;
     }catch{
       // Keep the last good feed until the Worker responds again.
     }finally{
       feedLoading=false;
     }
   }
-  function refreshWhileVisible(){
-    clearTimeout(feedTimer);
-    if(party.hidden||document.hidden)return;
-    loadPublicFeed();
-    feedTimer=setTimeout(refreshWhileVisible,feedTTL);
+  let feedWatch=0,visibleRequest;
+  function stopFeed(){
+    feedWatch++;
+    clearTimeout(feedTimer);feedTimer=null;
+  }
+  async function refreshWhileVisible(force=false){
+    stopFeed();
+    if(party.hidden||document.hidden||!policy||!BLESSING_API)return;
+    const watch=feedWatch,joined=force===true&&!!visibleRequest;
+    if(!visibleRequest)visibleRequest=loadPublicFeed(force===true).finally(()=>{visibleRequest=null});
+    const loaded=await visibleRequest;
+    if(watch!==feedWatch||party.hidden||document.hidden)return;
+    // A reconnect may coincide with the previous connection's failed GET.
+    if(joined&&!loaded)return refreshWhileVisible(true);
+    // Schedule from the completed response or the residual cache lifetime.
+    // A failed request with expired data must not spin on a zero delay.
+    const remaining=refreshedAt+feedTTL-Date.now();
+    feedTimer=setTimeout(refreshWhileVisible,remaining>0?Math.min(remaining,feedTTL):feedTTL);
   }
   // Generate this only when sending. The rate limit identifies a browser
   // independently of network address, without collecting device attributes.
@@ -193,101 +210,428 @@ function startLuckyGame(spriteImg,getArt,audio){
       const saved=localStorage.getItem(clientKey);
       if(/^[0-9a-f]{32}$/.test(saved))return localClientId=saved;
     }catch{}
+    localClientId=randomId();
+    try{localStorage.setItem(clientKey,localClientId)}catch{}
+    return localClientId;
+  }
+  function randomId(){
     const bytes=new Uint8Array(16);
     try{globalThis.crypto.getRandomValues(bytes)}
     catch{
       // Compatibility for old embedded browsers. This ID grants no access.
       for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
     }
-    localClientId=Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
-    try{localStorage.setItem(clientKey,localClientId)}catch{}
-    return localClientId;
+    return Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
   }
-  async function postBlessingOnce(text){
-    return fetchJsonWithTimeout(BLESSING_API,{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({text,clientId:getClientId()})
-    });
+  // The payload is immutable. Deadlines and terminal receipts never recreate it.
+  const jobPrefix='lucky-sheep-2027.outbox.v2.';
+  const resultPrefix='lucky-sheep-2027.result.v1.',waitPrefix='lucky-sheep-2027.wait.v1.';
+  const clearKey='lucky-sheep-2027.history-reset.v1',limitKey='lucky-sheep-2027.rate-until.v1';
+  const postGap=6250,resultTTL=24*60*60*1000;
+  let retryTimer,nextPostAt=0,inFlight=null,historyEpoch='',storageIssue=false;
+  const localResults=new Map();
+  function stored(key){
+    try{return localStorage.getItem(key)}
+    catch{storageIssue=true;return undefined}
   }
-  const postGap=6250; // Allow for the Worker's six-second limit per browser.
-  let retryTimer,retryCount=0,nextPostAt=0;
-  function reportDelivery(text,message){
-    if(lastSubmit.text!==text)return;
-    lastSubmit.result=message;
-    if(lastSubmit.revision===messageRevision&&!party.hidden){
-      $('sent').textContent=message;
+  function put(key,value){
+    try{
+      if(value===null)localStorage.removeItem(key);
+      else localStorage.setItem(key,value);
+      if(localStorage.getItem(key)===value)return true;
+    }catch{}
+    storageIssue=true;return false;
+  }
+  function parsed(key){
+    try{return JSON.parse(stored(key))}catch{return null}
+  }
+  function readList(key){
+    const items=parsed(key);
+    return Array.isArray(items)?items.filter(s=>typeof s==='string'):[];
+  }
+  function storageKeys(){
+    const keys=[];
+    try{
+      for(let i=0;i<localStorage.length;i++){
+        const key=localStorage.key(i);
+        if(key)keys.push(key);
+      }
+    }catch{storageIssue=true}
+    return keys;
+  }
+  function receipt(id){
+    const result=localResults.get(id)||parsed(resultPrefix+id);
+    // If deletion failed, keep the stop/confirmation until its payload is gone.
+    if(!result)return null;
+    if(result.at>Date.now()-resultTTL||stored(jobPrefix+id))return result;
+    localResults.delete(id);
+    return null;
+  }
+  function recordResult(job,state,reason){
+    const result={state,at:Date.now(),epoch:stored(clearKey)||''};
+    if(state==='rejected'&&Object.prototype.hasOwnProperty.call(reasons,reason))result.reason=reason;
+    localResults.set(job.id,result);
+    if(job.saved)put(resultPrefix+job.id,JSON.stringify(result));
+    return result;
+  }
+  function enqueueWish(text){
+    if(!text||publishNotice(text)||!policy.fits(text))return;
+    const existing=pendingBlessings.find(job=>job.text===text);
+    if(existing)return existing;
+    const id=randomId(),created=Date.now();
+    const saved=put(jobPrefix+id,JSON.stringify({text,created}));
+    const job={text,id,created,attempts:0,nextAt:0,serverUntil:0,saved};
+    pendingBlessings.push(job);
+    return job;
+  }
+  function stillPending(job){
+    if(job.cancelled||receipt(job.id))return false;
+    if(job.saved)return !!stored(jobPrefix+job.id);
+    // An unsaved migration still belongs to the old queue. Another tab may
+    // have migrated or stopped it while this page could not write.
+    return !job.legacy||publicItems(readList(pendingBlessKey)).includes(job.text);
+  }
+  function boundedUntil(value){
+    return Number.isFinite(value)&&value>Date.now()?Math.min(value,Date.now()+3600000):0;
+  }
+  function syncWait(job){
+    const until=boundedUntil(parsed(waitPrefix+job.id)?.serverUntil);
+    job.serverUntil=Math.max(job.serverUntil||0,until);
+    job.nextAt=Math.max(job.nextAt,job.serverUntil);
+  }
+  function readOutbox(){
+    pendingBlessings=pendingBlessings.filter(stillPending);
+    const ids=new Set(pendingBlessings.map(job=>job.id));
+    for(const key of storageKeys()){
+      if(!key.startsWith(jobPrefix))continue;
+      const id=key.slice(jobPrefix.length);
+      if(ids.has(id)||!/^[0-9a-f]{32}$/.test(id)||receipt(id))continue;
+      const {text,created,serverUntil}=parsed(key)||{};
+      if(typeof text!=='string'||!Number.isFinite(created)||publishNotice(text)||!policy.fits(text))continue;
+      pendingBlessings.push({text,id,created,attempts:0,nextAt:0,serverUntil:boundedUntil(serverUntil),saved:true});
     }
+    for(const job of pendingBlessings)syncWait(job);
+    nextPostAt=Math.max(nextPostAt,boundedUntil(Number(stored(limitKey))));
+    pendingBlessings.sort((a,b)=>a.created-b.created);
+    if(!pendingBlessings.length){clearTimeout(retryTimer);retryTimer=null}
   }
-  function scheduleFlush(wait){
-    retryTimer=setTimeout(()=>{
-      retryTimer=null;
-      flushPendingBlessings();
-    },wait);
+  function clearLegacyQueue(){
+    // A restricted WebView can allow replacing an entry but refuse deletion.
+    if(!put(pendingBlessKey,null)&&stored(pendingBlessKey))put(pendingBlessKey,'[]');
   }
-  function retryLater(text,res){
-    if(++retryCount>4){
-      reportDelivery(text,'已在本机绽放，下次进入时重试');
+  function restoreDelivery(){
+    if(!policy)return;
+    historyEpoch=stored(clearKey)||'';
+    myBlessings=publicItems(readList(myBlessKey)).slice(0,20);
+    for(const key of storageKeys()){
+      if(key.startsWith(resultPrefix)&&!receipt(key.slice(resultPrefix.length))){
+        if(!stored(jobPrefix+key.slice(resultPrefix.length)))put(key,null);
+      }
+      if(key.startsWith(waitPrefix)&&!boundedUntil(parsed(key)?.serverUntil))put(key,null);
+    }
+    readOutbox();
+    const legacy=readList(pendingBlessKey);
+    let migrated=true;
+    for(const text of publicItems(legacy).slice(0,10)){
+      const job=enqueueWish(text);
+      if(job)job.legacy=true;
+      if(!job?.saved)migrated=false;
+    }
+    if(legacy.length&&migrated)clearLegacyQueue();
+  }
+  function reportDelivery(job,message){
+    if(lastSubmit.id!==job.id){
+      if(lastSubmit.restored&&!party.hidden){
+        $('sent').textContent=pendingBlessings.length?pendingBlessings.length+' 条待发布，可在写祝福中查看':message;
+      }
       return;
     }
-    const after=res?.headers.get('Retry-After')||'';
-    const delay=/^\d+$/.test(after)?Number(after)*1000:Date.parse(after)-Date.now();
-    const backoff=3000*2**(retryCount-1);
-    reportDelivery(text,'已在本机绽放，稍后自动重试发布');
-    scheduleFlush(Math.max(backoff,res?.status===429?postGap:0,Math.min(delay||0,3600000)));
+    lastSubmit.result=message;
+    if(lastSubmit.revision===messageRevision&&!party.hidden&&!party.classList?.contains('composing'))$('sent').textContent=message;
   }
-  // A single queue owns both the first request and any retries. Do not
-  // mark a local animation or a duplicate as a newly published wish.
-  async function flushPendingBlessings(){
-    if(!policy||!BLESSING_API||flushingPending||retryTimer||navigator.onLine===false)return;
-    flushingPending=true;
-    if(retryCount>4)retryCount=0;
-    try{
-      while(pendingBlessings.length){
-        const text=pendingBlessings[0];
-        let message=publishNotice(text);
-        if(!message){
-          const remaining=nextPostAt-Date.now();
-          if(remaining>0){scheduleFlush(remaining);break}
-          try{
-            const {res,data}=await postBlessingOnce(text);
-            if(res.status>=500||[408,409,429].includes(res.status)||(res.ok&&data?.ok!==true)){
-              retryLater(text,res);
-              break;
-            }
-            if(res.ok&&data?.ok===true){
-              nextPostAt=Date.now()+postGap;
-              if(data.deduplicated){
-                message='已有相同祝福，不重复发布';
-              }else{
-                message='🎆 祝福已升空，正在飞向大家的夜空';
-                feedRevision++;
-                sharedBlessings=publicItems([text,...sharedBlessings]);
-                storeFeed();
-              }
-              if(lastSubmit.text===text){
-                lastSubmit.published=true;
-                lastSubmit.onPublish?.();
-              }
-            }else if(res.status===422||data?.moderated){
-              message=reasons[data?.reason]||'这条祝福仅自己可见';
-            }else{
-              message='已在本机绽放，未确认公开';
-            }
-          }catch{
-            retryLater(text);
-            break;
-          }
-        }
-        pendingBlessings.shift();
-        savePendingBlessings();
-        retryCount=0;
-        reportDelivery(text,message);
+  function revokeSubmit(){
+    const old=lastSubmit;
+    lastSubmit={text:'',ts:0};
+    old.onRevoke?.();
+    if(!party.hidden&&(old.published||old.result&&$('sent').textContent===old.result))$('sent').textContent='';
+  }
+  const publishedStates=['published','deduplicated','replayed'];
+  function applyResult(job,result){
+    if(!result||job.id===lastSubmit.id&&lastSubmit.terminal)return;
+    const {state,reason}=result;
+    const published=publishedStates.includes(state);
+    if(published&&result.epoch!==(stored(clearKey)||'')){
+      if(lastSubmit.id===job.id)revokeSubmit();
+      return;
+    }
+    if(lastSubmit.id===job.id){
+      lastSubmit.terminal=state;
+      if(published){
+        lastSubmit.published=true;
+        lastSubmit.onPublish?.();
       }
-    }finally{
-      flushingPending=false;
+    }
+    const messages={
+      published:'🎆 祝福已升空，正在飞向大家的夜空',deduplicated:'已有相同祝福，不重复发布',
+      replayed:'祝福已送达，没有重复发布',rejected:reasons[reason]||'这条祝福仅自己可见',
+      stopped:'已停止重试，之前的请求可能已送达',failed:'已在本机绽放，未确认公开'
+    };
+    if(messages[state])reportDelivery(job,messages[state]);
+  }
+  function syncDelivery(){
+    const epoch=stored(clearKey);
+    const cleared=epoch!==undefined&&(epoch||'')!==historyEpoch;
+    if(cleared)historyEpoch=epoch||'';
+    const previous=pendingBlessings;
+    readOutbox();
+    const mine=stored(myBlessKey);
+    if(mine!==undefined&&!historyUnsaved)myBlessings=publicItems(readList(myBlessKey)).slice(0,20);
+    // A quota error may prevent writing the marker but still allow deletion.
+    if(cleared||mine===null&&lastSubmit.published&&!historyUnsaved){
+      historyUnsaved=false;
+      myBlessings=publicItems(readList(myBlessKey)).slice(0,20);
+      if(lastSubmit.published)revokeSubmit();
+    }
+    const id=lastSubmit.id;
+    if(id&&!lastSubmit.terminal){
+      const result=receipt(id);
+      if(result)applyResult(lastSubmit,result);
+      else if(previous.some(j=>j.id===id)&&!pendingBlessings.some(j=>j.id===id)){
+        reportDelivery(lastSubmit,'待发记录已移除，未确认公开');
+      }
+    }
+    // Protect against a GET that started before another page's confirmation.
+    for(const job of previous){
+      if(pendingBlessings.includes(job))continue;
+      const result=receipt(job.id);
+      if(result&&publishedStates.includes(result.state)){
+        feedRevision++;
+        if(result.state!=='deduplicated')sharedBlessings=publicItems([job.text,...sharedBlessings]);
+      }
+    }
+    syncBlessingPool();updateDelivery();
+  }
+  function removeJob(job){
+    pendingBlessings=pendingBlessings.filter(entry=>entry!==job);
+    if(job.saved){
+      put(jobPrefix+job.id,null);
+      if(stored(waitPrefix+job.id))put(waitPrefix+job.id,null);
+    }
+    if(job.legacy&&stored(pendingBlessKey)){
+      const rest=readList(pendingBlessKey).filter(s=>s!==job.text);
+      if(rest.length)put(pendingBlessKey,JSON.stringify(rest));else clearLegacyQueue();
     }
   }
+  function cancelPending(id){
+    const job=pendingBlessings.find(entry=>entry.id===id);
+    if(!job)return;
+    if(!stillPending(job)){syncDelivery();return}
+    job.cancelled=true;
+    const result=recordResult(job,'stopped');
+    removeJob(job);
+    applyResult(job,result);
+    if(!pendingBlessings.length){clearTimeout(retryTimer);retryTimer=null}
+    updateDelivery();
+  }
+  let historyUnsaved=false;
+  function manageRecords(action){
+    storageIssue=false;
+    syncDelivery();
+    if(action!=='history'){
+      for(const job of [...pendingBlessings])cancelPending(job.id);
+      // Also discard a legacy copy left behind by a partial migration.
+      clearLegacyQueue();
+      for(const key of storageKeys()){
+        if(key.startsWith(jobPrefix)&&receipt(key.slice(jobPrefix.length)))put(key,null);
+      }
+    }
+    if(action!=='stop'){
+      historyEpoch=randomId();
+      put(clearKey,historyEpoch);
+      put(myBlessKey,null);put(oldPersonalKey,null);
+      historyUnsaved=false;myBlessings=[];
+      if(lastSubmit.published)revokeSubmit();
+      syncBlessingPool();
+    }
+    updateDelivery();
+    return {ok:!storageIssue,remaining:pendingBlessings.length};
+  }
+  function retryJob(job){
+    syncWait(job);
+    job.attempts=0;
+    job.nextAt=job.serverUntil||0;
+  }
+  function resumePending(){
+    syncDelivery();
+    for(const job of pendingBlessings)if(job!==inFlight)retryJob(job);
+    return flushPendingBlessings();
+  }
+  function retryLater(job,res){
+    if(!stillPending(job)){syncDelivery();return}
+    const after=res?.headers.get('Retry-After')?.trim()||'';
+    const delay=/^\d+$/.test(after)?Number(after)*1000:/^[a-z]{3},/i.test(after)?Date.parse(after)-Date.now():0;
+    const deadline=Date.now()+Math.max(0,Math.min(delay||0,3600000));
+    syncWait(job);
+    job.serverUntil=Math.max(job.serverUntil,deadline);
+    if(res?.status===429){
+      nextPostAt=Math.max(nextPostAt,boundedUntil(Number(stored(limitKey))),job.serverUntil,Date.now()+postGap);
+      job.serverUntil=nextPostAt;
+      if(!put(limitKey,String(nextPostAt)))job.waitUnsaved=true;
+    }
+    if(job.saved&&job.serverUntil>Date.now()&&!put(waitPrefix+job.id,JSON.stringify({serverUntil:job.serverUntil})))job.waitUnsaved=true;
+    if(++job.attempts>4){
+      job.nextAt=Infinity;
+      reportDelivery(job,job.saved?'已在本机绽放，下次进入时重试':'未能保存，可在本页重试');
+      return;
+    }
+    const backoff=3000*2**(job.attempts-1);
+    job.nextAt=Math.max(job.serverUntil,Date.now()+backoff);
+    reportDelivery(job,job.waitUnsaved?'等待时间仅在本页有效，请暂勿关闭':job.saved?'已在本机绽放，稍后自动重试发布':'仅在本页自动重试，请暂勿关闭');
+  }
+  function finishJob(job,state,reason){
+    const result=recordResult(job,state,reason);
+    if(publishedStates.includes(state)){
+      const history=stored(myBlessKey);
+      const existing=history===undefined||historyUnsaved?myBlessings:readList(myBlessKey);
+      myBlessings=publicItems([job.text,...existing]).slice(0,20);
+      historyUnsaved=!put(myBlessKey,JSON.stringify(myBlessings));
+      if(state!=='deduplicated'){
+        feedRevision++;
+        sharedBlessings=publicItems([job.text,...sharedBlessings]);
+        storeFeed();
+      }else syncBlessingPool();
+    }
+    removeJob(job);applyResult(job,result);
+  }
+  async function sendJob(job){
+    if(!stillPending(job)){syncDelivery();return}
+    syncWait(job);
+    nextPostAt=Math.max(nextPostAt,boundedUntil(Number(stored(limitKey))));
+    if(Math.max(job.nextAt,nextPostAt)>Date.now()||navigator.onLine===false)return;
+    inFlight=job;updateDelivery();
+    try{
+      const {res,data}=await fetchJsonWithTimeout(BLESSING_API,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({text:job.text,clientId:getClientId(),submissionId:job.id})
+      });
+      if(!stillPending(job)){syncDelivery();return}
+      if(res.status>=500||[408,409,429].includes(res.status)||(res.ok&&data?.ok!==true)){
+        retryLater(job,res);return;
+      }
+      if(res.ok&&data?.ok===true){
+        nextPostAt=Date.now()+postGap;
+        finishJob(job,data.deduplicated?'deduplicated':data.replayed?'replayed':'published');
+      }else finishJob(job,res.status===422||data?.moderated?'rejected':'failed',data?.reason);
+    }catch{retryLater(job)}
+    finally{inFlight=null}
+  }
+  async function flushPendingBlessings(){
+    if(flushingPending)return;
+    clearTimeout(retryTimer);retryTimer=null;
+    if(!policy||!BLESSING_API||navigator.onLine===false){updateDelivery();return}
+    flushingPending=true;
+    try{
+      while(pendingBlessings.length&&navigator.onLine!==false){
+        if(pendingBlessings.some(job=>!stillPending(job))){syncDelivery();continue}
+        for(const job of pendingBlessings)syncWait(job);
+        const job=pendingBlessings.reduce((a,b)=>a.nextAt<=b.nextAt?a:b);
+        const wait=Math.max(job.nextAt,nextPostAt)-Date.now();
+        if(wait>0){
+          if(Number.isFinite(wait))retryTimer=setTimeout(flushPendingBlessings,wait);
+          break;
+        }
+        // Each waiting tab rechecks the payload and deadline after acquiring the lock.
+        if(job.saved&&navigator.locks?.request){
+          let acquired=false;
+          try{
+            await navigator.locks.request(jobPrefix+job.id,()=>{acquired=true;return sendJob(job)});
+          }catch(error){
+            if(acquired)throw error;
+            await sendJob(job);
+          }
+        }else await sendJob(job);
+      }
+    }finally{flushingPending=false;updateDelivery()}
+  }
+  let countdownTimer,recordAction,recordOrigin,returnScroll=0;
+  function recordCounts(){
+    const legacy=readList(oldPersonalKey).length;
+    return {history:myBlessings.length+legacy,pending:pendingBlessings.length};
+  }
+  function deliveryState(job){
+    if(job===inFlight)return '发布中';
+    if(navigator.onLine===false)return '等待联网';
+    if(job.attempts>=5)return '已暂停，可重试';
+    const until=Math.max(job.serverUntil||0,nextPostAt);
+    if(until>Date.now()){
+      const server=job.serverUntil>Date.now()||boundedUntil(Number(stored(limitKey)))>Date.now();
+      return (server?'按服务器要求等待 ':'排队中 ')+Math.ceil((until-Date.now())/1000)+' 秒';
+    }
+    if(job.attempts)return '稍后自动重试';
+    return '排队中';
+  }
+  function refreshCountdown(){
+    clearTimeout(countdownTimer);
+    if(!$('record-dialog').open||document.hidden||recordAction)return;
+    let running=false;
+    for(const job of pendingBlessings){
+      const row=$('outbox').querySelector('[data-job="'+job.id+'"]');
+      if(!row)continue;
+      const label=row.querySelector('small'),state=deliveryState(job);
+      if(label.textContent!==state)label.textContent=state;
+      if(state.endsWith('秒'))running=true;
+    }
+    if(running)countdownTimer=setTimeout(refreshCountdown,1000);
+  }
+  function updateDelivery(){
+    const box=$('outbox');
+    if(!box?.replaceChildren)return;
+    const {history,pending}=recordCounts();
+    box.hidden=!pending;
+    $('retry-wish').hidden=!lastSubmit.published;
+    $('forget-wishes').hidden=!history;
+    $('stop-all').hidden=!pending;
+    $('clear-all').hidden=!history||!pending;
+    $('delivery-tools').hidden=!pending&&!history;
+    $('outbox-count').textContent=pending?pending+' 条待发布 · ':'';
+    $('record-summary').textContent=history||pending?'本机历史 '+history+' 条 · 待发布 '+pending+' 条':'暂无本机记录';
+    if(!$('record-dialog').open)return;
+    const expanded=new Set([...box.querySelectorAll('details[open]')].map(el=>el.parentElement.dataset.job));
+    const focused=document.activeElement,focusId=focused?.closest('[data-job]')?.dataset.job;
+    const scroll=$('record-scroll').scrollTop;
+    box.replaceChildren();
+    for(const job of pendingBlessings){
+      const row=document.createElement('div'),details=document.createElement('details');
+      const summary=document.createElement('summary'),state=document.createElement('small');
+      const text=document.createElement('span'),actions=document.createElement('div');
+      row.dataset.job=job.id;state.textContent=deliveryState(job);
+      text.textContent=job.text;summary.append(state,text);
+      summary.dataset.control='expand';
+      details.append(summary);details.open=expanded.has(job.id);
+      function action(text,key,handler){
+        const button=document.createElement('button');
+        button.type='button';button.textContent=text;button.dataset.control=key;
+        button.onclick=handler;actions.append(button);
+      }
+      if(job!==inFlight&&job.attempts&&navigator.onLine!==false)action('重试','retry',()=>{
+        retryJob(job);flushPendingBlessings();updateDelivery();
+      });
+      action('停止重试','stop',()=>{
+        storageIssue=false;cancelPending(job.id);
+        $('record-note').textContent=storageIssue?'已在本页停止，无法确认本机存储已更新。':'已停止这条重试，已发送的请求可能已被接收。';
+        flushPendingBlessings();
+      });
+      row.append(details,actions);box.append(row);
+    }
+    if(focusId){
+      const target=box.querySelector('[data-job="'+focusId+'"] [data-control="'+focused.dataset.control+'"]');
+      (target||$('record-close')).focus({preventScroll:true});
+    }
+    $('record-scroll').scrollTop=scroll;
+    refreshCountdown();
+  }
+
+  restoreDelivery();
   restoreFeed();
   syncBlessingPool();
 
@@ -385,7 +729,7 @@ function startLuckyGame(spriteImg,getArt,audio){
     item.className='slot';
     pod.className='pod';pod.append(sheep(id));
     item.append(pod,document.createTextNode(kind));
-    item.onclick=()=>prize(id,false);
+    item.onclick=()=>{pushScreen({panel:'detail',id});prize(id,false)};
     $('grid').append(item);
   });
   function resetActionButtons(){
@@ -439,7 +783,18 @@ function startLuckyGame(spriteImg,getArt,audio){
     sheet.scrollTop=0;
     panel.querySelector('.close').focus({preventScroll:true});
   }
+  function pushScreen(state,replace=false){
+    if(!replace&&state.layer&&ownScreen().layer===state.layer)return;
+    try{history[replace?'replaceState':'pushState']({...state,visit},'')}catch{}
+  }
+  function ownScreen(){
+    try{const state=history.state;return state?.visit===visit?state:{}}catch{return {}}
+  }
+  function dismissLayer(layer){
+    if(ownScreen().layer===layer)try{history.back()}catch{}
+  }
   function close(){
+    opening++;
     if(!posterModal.hidden)closePoster();
     engine.stop();
     resetActionButtons();
@@ -451,23 +806,40 @@ function startLuckyGame(spriteImg,getArt,audio){
   }
   function openParty(){
     if(!unlockedParty||!party.hidden)return;
-    try{history.pushState({fireworks:visit},'')}catch{}
-    showParty();
+    showParty(true);
+  }
+  function updateReplay(){
+    const resume=sky.hasBookmark(),btn=$('party-replay');
+    btn.classList.toggle('resume',resume);
+    btn.setAttribute('aria-label',resume?'继续看秀':'再看一次烟花秀');
+    $('replay-label').textContent=resume?'继续看秀':'再看一次';
   }
   function playSky(premiere){
     sky.startSky(premiere,urlParams.get('show')==='classic');
+    updateReplay();
     sound?.night(true,premiere,sky.showBeat);
     if(!premiere)sound?.bloom(.82);
   }
-  function showParty(){
+  async function showParty(push=false){
+    const current=++opening;
+    if(!sky){
+      flash('正在准备烟花…');
+      try{await prepareSky()}catch{
+        if(current===opening)flash('烟花没加载好，点放烟花重试');
+        return;
+      }
+    }
+    if(current!==opening||rolling)return;
+    if(push)pushScreen({fireworks:visit},!!ownScreen().panel);
     if(!posterModal.hidden)closePoster();
-    flushPendingBlessings();
+    resumePending();
     engine.stop();
     resetActionButtons();
     disarmReset();
     if(sheet.hidden&&party.hidden)focusBefore=skyLink;
     sheet.hidden=true;album.hidden=true;result.hidden=true;
-    $('sent').textContent='';
+    lastSubmit.restored=!lastSubmit.text&&pendingBlessings.length>0;
+    $('sent').textContent=pendingBlessings.length?pendingBlessings.length+' 条待发布，可在写祝福中查看':'';
     $('status').textContent='';
     setComposing(false);
     stage.setAttribute('inert','');
@@ -476,7 +848,7 @@ function startLuckyGame(spriteImg,getArt,audio){
     stage.hidden=true;
     themeColor.content='#0d1240';
     party.hidden=false;
-    refreshWhileVisible();
+    refreshWhileVisible(true);
     const premiere=premierePending;
     premierePending=false;
     party.scrollTop=0;
@@ -497,6 +869,7 @@ function startLuckyGame(spriteImg,getArt,audio){
     $('night-sky').focus({preventScroll:true});
   };
   function leaveParty(){
+    if(!blessForm.hidden){$('cancel-bless').click();return}
     closeParty();
     // Keep the in-page arrow usable even if an embedded browser blocks history.
     try{if(history.state?.fireworks===visit)history.back()}catch{}
@@ -505,8 +878,11 @@ function startLuckyGame(spriteImg,getArt,audio){
     if(!posterModal.hidden)closePoster();
     printVersion++;
     messageRevision++;
-    clearTimeout(feedTimer);
-    sky.stopSky();
+    stopFeed();
+    // Re-enter a show directly if it was playing. A saved interlude remains
+    // in free play until the visitor explicitly resumes it.
+    premierePending=sky.showBeat()!==null;
+    sky.stopSky(true);
     themeColor.content=dayColor;
     stage.hidden=false;
     party.hidden=true;
@@ -517,9 +893,11 @@ function startLuckyGame(spriteImg,getArt,audio){
     if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});
   }
   function closePoster(){
+    dismissLayer('poster');
+    if(!party.hidden)sky.setPaused(false);
     printVersion++;
     personalLine='';
-    delete lastSubmit.onPublish;
+    delete lastSubmit.onPublish;delete lastSubmit.onRevoke;
     posterModal.hidden=true;
     posterImg.removeAttribute('src');
     $('download').removeAttribute('href');
@@ -530,8 +908,28 @@ function startLuckyGame(spriteImg,getArt,audio){
   function fireworks(big,theme) {
     sound?.bloom(big?.8:.68);engine.celebrate(big,theme);
   }
-  function book(e){engine.stop();resetActionButtons();$('status').textContent='';show(album,e.currentTarget)}
-  function prize(id,fresh,complete=false,origin){
+  function book(e){
+    engine.stop();resetActionButtons();$('status').textContent='';
+    const panel=ownScreen().panel;
+    if(panel==='detail'){try{history.back()}catch{}}
+    else if(panel!=='album')pushScreen({panel:'album'},panel==='fresh');
+    show(album,e.currentTarget);
+  }
+  function leaveSheet(){
+    const panel=ownScreen().panel;
+    if(panel==='detail')show(album);
+    else close();
+    if(panel)try{history.back()}catch{}
+  }
+  function returnToDraw(){
+    const panel=ownScreen().panel;
+    // Consecutive fresh draws reuse a single entry. No outstanding back()
+    // navigation can arrive after the accelerated result opens.
+    if(panel&&panel!=='fresh')try{history.go(panel==='detail'?-2:-1)}catch{}
+    close();spin();
+  }
+  function prize(id,fresh,complete=false,origin,restored=false){
+    if(fresh)pushScreen({panel:'fresh',id},ownScreen().panel==='fresh');
     currentId=id;
     resetActionButtons();
     const [name,kind,title,lines]=cards[id];
@@ -541,10 +939,10 @@ function startLuckyGame(spriteImg,getArt,audio){
     $('edition').textContent=name+' · '+kind+(id===5?'':'签');
     $('prize').textContent=title;
     $('verse').textContent=lines;
-    $('prev-card').hidden=$('next-card').hidden=fresh||found.size<2;
+    $('prev-card').hidden=$('next-card').hidden=fresh||restored||found.size<2;
     const finale=complete||(!fresh&&found.size===6);
     $('again').textContent=finale?'放烟花':'再扭一次';
-    $('again').onclick=finale?openParty:()=>{close();spin()};
+    $('again').onclick=finale?openParty:returnToDraw;
     if(result.hidden)show(result,origin);
     if(fresh){
       fireworks(complete||id===5,id);
@@ -555,6 +953,7 @@ function startLuckyGame(spriteImg,getArt,audio){
     const ids=[...found].sort((a,b)=>a-b);
     if(result.hidden||$('prev-card').hidden)return;
     prize(ids[(ids.indexOf(currentId)+ids.length+step)%ids.length],false);
+    if(ownScreen().panel==='detail')pushScreen({panel:'detail',id:currentId},true);
   }
   $('prev-card').onclick=()=>browse(-1);
   $('next-card').onclick=()=>browse(1);
@@ -659,6 +1058,8 @@ function startLuckyGame(spriteImg,getArt,audio){
       download.textContent=group?'保存合照':'保存纪念卡';
     }
     if(posterModal.hidden){
+      pushScreen({...ownScreen(),layer:'poster'});
+      if(keepsake)sky.setPaused(true);
       (keepsake?party:sheet).setAttribute('inert','');
       posterModal.hidden=false;
       posterModal.scrollTop=0;
@@ -693,6 +1094,11 @@ function startLuckyGame(spriteImg,getArt,audio){
       // If confirmation arrives during preview, offer the option without
       // changing a picture that the visitor might already be saving.
       includeBox.checked=!!personalLine;
+      lastSubmit.onRevoke=()=>{
+        const printed=!!personalLine&&includeBox.checked;
+        personalLine='';includeBox.checked=false;include.hidden=true;
+        if(printed&&!posterModal.hidden&&!posterModal.classList.contains('group'))showCard();
+      };
       if(!personalLine)lastSubmit.onPublish=()=>{
         personalLine=lastSubmit.text;
         include.hidden=posterModal.classList.contains('group');
@@ -884,51 +1290,49 @@ function startLuckyGame(spriteImg,getArt,audio){
     if(!blessInput)return;
     const text=cleanWish();
     if(!text||wishLimit(text).problem){updateInput();blessInput.focus();return}
-    // 无论是否通过线上审核，发祝福本人始终立刻在本地屏幕与本地池可见
-    myBlessings=[text,...myBlessings.filter(s=>s!==text)].slice(0,20);
-    try{localStorage.setItem(myBlessKey,JSON.stringify(myBlessings))}catch{}
-    syncBlessingPool();
+    const notice=$('private-wish').checked?'仅本次播放，不保存、不公开':publishNotice(text);
+    $('private-wish').checked=false;
     haptic(15);
-    sound?.bloom(.88);
     blessInput.value='';
-    setComposing(false);
+    setComposing(false,true);
+    sound?.bloom(.88);
     $('party-again').focus({preventScroll:true});
-    sky.burstBlessing(text);
+    sky.burstBlessing(text,!!notice);
 
     // Local playback is immediate. A late reply must not overwrite the next wish.
     const revision=++messageRevision;
     function report(message){
       if(revision===messageRevision&&!party.hidden)$('sent').textContent=message;
     }
-    const notice=publishNotice(text);
+    $('retry-wish').hidden=true;
     // Only a public wish submitted during this visit can go on a keepsake.
     if(notice||!BLESSING_API){
       lastSubmit={text:'',ts:0};
       report(notice||'已在本机绽放，未公开');return;
     }
     const now=Date.now();
-    const duplicate=pendingBlessings.includes(text);
-    if(!duplicate&&now-refreshedAt<feedTTL&&sharedBlessings.some(s=>policy.wishKey(s)===policy.wishKey(text))){
-      lastSubmit={text,ts:now,revision,published:true};
-      report('已有相同祝福，不重复发布');
-      return;
-    }
-    if(!duplicate&&lastSubmit.text===text&&now-lastSubmit.ts<3000){
+    readOutbox();
+    const duplicate=pendingBlessings.find(job=>job.text===text);
+    if(!duplicate&&lastSubmit.published&&lastSubmit.text===text&&now-lastSubmit.ts<3000){
+      updateDelivery();
       report(lastSubmit.result||'已再次绽放，不重复发布');
       return;
     }
-    if(!duplicate){
-      if(pendingBlessings.length>=10){
-        report('等待发布的祝福较多，这条仅自己可见');
-        return;
-      }
-      pendingBlessings.push(text);
-      savePendingBlessings();
+    if(!duplicate&&pendingBlessings.length>=10){
+      lastSubmit={text:'',ts:0};
+      report('等待发布的祝福较多，这条仅自己可见');return;
     }
-    lastSubmit={text,ts:now,revision};
-    if(navigator.onLine===false)report('已在本机绽放，联网后自动发布');
+    const job=duplicate||enqueueWish(text);
+    if(!job){
+      lastSubmit={text:'',ts:0};
+      report('已在本机绽放，未公开');return;
+    }
+    lastSubmit={text,ts:now,revision,id:job.id};
+    if(duplicate&&job.attempts>=5)retryJob(job);
+    if(navigator.onLine===false)report(job.saved?'已在本机绽放，联网后自动发布':'仅本页等待联网，请暂勿关闭');
     else if(duplicate||retryTimer||flushingPending||now<nextPostAt)report('已在本机绽放，正在排队发布');
     else report('祝福已绽放，正在发布…');
+    updateDelivery();
     flushPendingBlessings();
   }
 
@@ -938,21 +1342,39 @@ function startLuckyGame(spriteImg,getArt,audio){
     button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=false;
     button.removeAttribute('aria-busy');
     machine.removeAttribute('aria-busy');
+    machine.setAttribute('aria-label',machineLabel);
   }
+  const machineLabel=machine.getAttribute('aria-label');
   function spin(e){
-    if(rolling||!sheet.hidden||!party.hidden)return;
+    if(!sheet.hidden||!party.hidden)return;
+    if(rolling){
+      if(!button.disabled&&engine.hurrySpin()){
+        button.disabled=machine.disabled=true;
+        $('tagline').textContent='小羊马上就出来啦';
+        $('cta').textContent='开蛋啦';
+        haptic(10);
+      }
+      return;
+    }
     const origin=e?.currentTarget||button;
     rolling=true;
     stage.classList.add('spinning');
     const id=draw();
-    button.disabled=machine.disabled=collection.disabled=lineup.disabled=skyLink.disabled=true;
+    const canHurry=found.size>=1&&found.size<=4;
+    collection.disabled=lineup.disabled=skyLink.disabled=true;
+    button.disabled=machine.disabled=!canHurry;
     button.setAttribute('aria-busy','true');
     machine.setAttribute('aria-busy','true');
-    $('cta').textContent='转运中';
+    if(canHurry){
+      $('tagline').textContent='再点一下，提前开蛋';
+      machine.setAttribute('aria-label','再点一下，提前开蛋');
+    }
+    $('cta').textContent=canHurry?'再点开蛋':'转运中';
     haptic(18);
     sound?.turn();
     // Give the night score the full six draws to load, even on slow links.
     sound?.prepareNight();
+    getNight().catch(()=>{});
     engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
@@ -970,6 +1392,9 @@ function startLuckyGame(spriteImg,getArt,audio){
   copyBtn.onclick=copyBlessing;
   saveBtn.onclick=saveCardImage;
   function resetRound(){
+    // The album is on the machine screen. Leave/re-entry saves the show,
+    // but an explicit new collection must discard its beat and chosen sheep.
+    sky?.stopSky();
     premierePending=false;
     found.clear();bag=[];last=undefined;currentId=null;
     update();
@@ -989,13 +1414,13 @@ function startLuckyGame(spriteImg,getArt,audio){
   };
   $('back').onclick=()=>{
     if(found.size===6)openParty();
-    else{close();spin()}
+    else returnToDraw();
   };
 
   const hint=$('bless-hint'),publicHint=hint.textContent;
   function updateInput(){
     const text=cleanWish(),{count,limit,problem}=wishLimit(text);
-    const notice=problem||(text&&publishNotice(text));
+    const notice=problem||($('private-wish').checked?'仅本次播放，不保存、不公开':text&&publishNotice(text));
     $('remaining').textContent=count+'/'+limit;
     $('bless-send').disabled=!text||!!problem;
     blessInput.setAttribute('aria-invalid',String(!!problem));
@@ -1014,6 +1439,10 @@ function startLuckyGame(spriteImg,getArt,audio){
   // Mobile browsers can shrink the visual viewport without changing 100dvh.
   function fitKeyboard(){
     const view=window.visualViewport;
+    if(records.open){
+      records.style.height=(view?.height||innerHeight)+'px';
+      records.style.top=(view?.offsetTop||0)+'px';
+    }
     if(!view||blessForm.hidden||view.scale!==1){
       party.style.removeProperty('height');
       party.style.removeProperty('top');
@@ -1022,23 +1451,123 @@ function startLuckyGame(spriteImg,getArt,audio){
     party.style.height=view.height+'px';
     party.style.top=view.offsetTop+'px';
   }
-  function setComposing(active){
+  function setComposing(active,sending=false){
+    if(active&&blessForm.hidden&&!['compose','records','confirm'].includes(ownScreen().layer))pushScreen({...ownScreen(),layer:'compose'});
+    if(!active&&!blessForm.hidden)dismissLayer('compose');
     blessForm.hidden=!active;
-    sound?.composing(active);
+    $('party-close').setAttribute('aria-label',active?'收起祝福输入框':'回到扭蛋机');
     $('party-again').hidden=active;
     party.classList.toggle('composing',active);
+    if(!active)fitKeyboard();
+    const holding=sky.setWriting(active,sending);
+    $('night-sky').disabled=holding;
+    sound?.composing(active,holding);
+    if(sending)updateReplay();
     if(active){
       printVersion++;
       $('sent').textContent='';
-      updateInput();
+      $('record-note').textContent='';
+      updateDelivery();updateInput();
       // Keep focus in the tap handler so iOS opens the keyboard.
       blessInput.focus({preventScroll:true});
-    }else blessInput.blur();
-    fitKeyboard();
+      fitKeyboard();
+    }else{
+      blessInput.blur();
+      if(!sending&&lastSubmit.result&&lastSubmit.revision===messageRevision&&!party.hidden)
+        $('sent').textContent=lastSubmit.result;
+    }
   }
   window.visualViewport?.addEventListener('resize',fitKeyboard);
   window.visualViewport?.addEventListener('scroll',fitKeyboard);
-  $('party-again').onclick=()=>{haptic(12);sky.skipShow();setComposing(true)};
+  $('private-wish').onchange=updateInput;
+  let keepsakeHintShown=false;
+  $('retry-wish').onclick=()=>{
+    if(!lastSubmit.published||party.hidden||!blessForm.hidden||sky.showBeat()!==null)return;
+    sky.burstBlessing(lastSubmit.text);
+    $('sent').textContent=keepsakeHintShown?'重放刚才的祝福，没有重复发布':'祝福已重放，也可以做成纪念卡';
+    keepsakeHintShown=true;
+    haptic(12);
+  };
+  const records=$('record-dialog');
+  function openRecords(){
+    if(blessForm.hidden||records.open)return;
+    returnScroll=party.scrollTop;
+    blessInput.blur();
+    recordAction=null;
+    $('record-confirm').hidden=true;$('record-list').hidden=false;
+    $('record-close').textContent='收起';
+    $('record-note').textContent='';
+    if(!['records','confirm'].includes(ownScreen().layer))pushScreen({...ownScreen(),layer:'records'});
+    if(records.showModal)records.showModal();
+    else{records.setAttribute('open','');party.setAttribute('inert','')}
+    fitKeyboard();syncDelivery();$('record-scroll').scrollTop=0;
+    $('record-close').focus({preventScroll:true});
+  }
+  function closeRecords(navigate=true){
+    if(!records.open)return;
+    clearTimeout(countdownTimer);recordAction=null;
+    if(records.close)records.close();
+    else{records.removeAttribute('open');party.removeAttribute('inert')}
+    if(navigate){
+      if(ownScreen().layer==='confirm'){try{history.go(-2)}catch{}}
+      else dismissLayer('records');
+    }
+    party.scrollTop=returnScroll;
+    ($('delivery-tools').hidden?$('cancel-bless'):$('delivery-tools')).focus({preventScroll:true});
+  }
+  function previousRecordView(navigate=true){
+    if(!recordAction){closeRecords(navigate);return}
+    recordAction=null;
+    $('record-confirm').hidden=true;$('record-list').hidden=false;
+    $('record-close').textContent='收起';
+    if(navigate)dismissLayer('confirm');
+    updateDelivery();
+    (recordOrigin?.offsetParent?recordOrigin:$('record-close')).focus();
+  }
+  function confirmRecords(action,origin){
+    syncDelivery();
+    const {history,pending}=recordCounts();
+    recordOrigin=origin;
+    recordAction={action,history,pending,ids:pendingBlessings.map(j=>j.id).join(',')};
+    const affected=action==='history'?'清除 '+history+' 条本机历史。'+(pending?pending+' 条待发祝福仍会继续发布。':''):
+      action==='stop'?'停止 '+pending+' 条待发祝福的重试，保留 '+history+' 条本机历史。':
+      '清除 '+history+' 条本机历史，停止 '+pending+' 条待发祝福的重试。';
+    $('record-impact').textContent=affected+'已公开的祝福仍在公共夜空。已发送的请求可能已被接收，无法保证撤回。';
+    $('record-note').textContent='';
+    $('record-list').hidden=true;$('record-confirm').hidden=false;
+    $('record-apply').textContent=action==='history'?'确认清除历史':action==='stop'?'确认停止重试':'确认全部清除';
+    $('record-close').textContent='返回';
+    $('record-scroll').scrollTop=0;
+    clearTimeout(countdownTimer);
+    pushScreen({...ownScreen(),layer:'confirm'});
+    $('record-cancel').focus();
+  }
+  $('delivery-tools').onclick=openRecords;
+  $('record-close').onclick=$('record-cancel').onclick=()=>previousRecordView();
+  records.addEventListener('cancel',e=>{e.preventDefault();previousRecordView()});
+  $('forget-wishes').onclick=e=>confirmRecords('history',e.currentTarget);
+  $('stop-all').onclick=e=>confirmRecords('stop',e.currentTarget);
+  $('clear-all').onclick=e=>confirmRecords('all',e.currentTarget);
+  $('record-apply').onclick=()=>{
+    if(!recordAction)return;
+    const {action,history,ids}=recordAction;
+    syncDelivery();
+    if(history!==recordCounts().history||ids!==pendingBlessings.map(j=>j.id).join(',')){
+      previousRecordView();
+      $('record-note').textContent='记录已变化，请核对后再操作。';
+      return;
+    }
+    const result=manageRecords(action);
+    previousRecordView();
+    $('record-note').textContent=!result.ok?'本机存储操作未全部完成。请检查浏览器存储权限后重试。':
+      action==='stop'?'已停止全部重试，本机历史已保留。':
+      action==='all'?'本机历史已清除，已停止全部重试。':
+      '本机历史已清除。'+(result.remaining?result.remaining+' 条待发祝福仍会继续发布。':'');
+    $('record-scroll').scrollTop=0;
+    $('record-close').focus({preventScroll:true});
+  };
+
+  $('party-again').onclick=()=>{haptic(12);setComposing(true)};
   $('cancel-bless').onclick=()=>{
     setComposing(false);
     $('party-again').focus({preventScroll:true});
@@ -1050,7 +1579,7 @@ function startLuckyGame(spriteImg,getArt,audio){
   });
   blessForm.addEventListener('submit',submitBlessing);
   $('party-close').onclick=leaveParty;
-  $('night-sky').onclick=e=>{
+  function tapNight(e){
     haptic(10);
     sound?.bloom(.68);
     if(e.detail===0&&!e.clientX&&!e.clientY)sky.burstSky();
@@ -1058,11 +1587,22 @@ function startLuckyGame(spriteImg,getArt,audio){
       const rect=$('sky').getBoundingClientRect();
       sky.burstAt(e.clientX-rect.left,e.clientY-rect.top);
     }
-  };
+  }
+  $('night-sky').onclick=tapNight;
   $('poster-close')?.addEventListener('click',closePoster);
   posterModal?.addEventListener('click',e=>{if(e.target===posterModal)closePoster()});
-  sheet.addEventListener('click',e=>{if(e.target===sheet||e.target.closest('.close'))close()});
+  sheet.addEventListener('click',e=>{if(e.target===sheet||e.target.closest('.close'))leaveSheet()});
   document.addEventListener('keydown',e=>{
+    if(records.open){
+      if(e.key==='Escape'){e.preventDefault();previousRecordView()}
+      else if(e.key==='Tab'){
+        const keys=[...records.querySelectorAll('button,summary,[tabindex="0"]')].filter(n=>n.offsetParent!==null);
+        const first=keys[0],last=keys.at(-1);
+        if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+        if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+      }
+      return;
+    }
     if(posterModal&&!posterModal.hidden){
       if(e.key==='Escape')closePoster();
       else if(e.key==='Tab'){
@@ -1082,24 +1622,62 @@ function startLuckyGame(spriteImg,getArt,audio){
     if(e.key==='Escape'){
       if(!blessForm.hidden)$('cancel-bless').click();
       else if(!party.hidden)leaveParty();
-      else close();
+      else leaveSheet();
       return;
     }
     if(!result.hidden&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))browse(e.key==='ArrowLeft'?-1:1);
     if(e.key!=='Tab')return;
-    const all=[...activePanel.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),a[href]')].filter(el=>el.offsetParent!==null);
+    const all=[...activePanel.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),a[href],summary')].filter(el=>el.offsetParent!==null);
     if(!all.length)return;
     const a=all[0],z=all[all.length-1];
     if(e.shiftKey && document.activeElement===a){e.preventDefault();z.focus()}
     else if(!e.shiftKey && document.activeElement===z){e.preventDefault();a.focus()}
   });
-  document.addEventListener('visibilitychange',refreshWhileVisible);
-  window.addEventListener('online',()=>{flushPendingBlessings();if(!party.hidden)loadPublicFeed(true)});
-  // Same-document navigation and cache restores keep this round in memory.
-  window.addEventListener('popstate',event=>{
-    if(event.state?.fireworks===visit&&unlockedParty){
-      if(party.hidden&&!rolling)showParty();
-    }else if(!party.hidden)closeParty();
+  document.addEventListener('visibilitychange',()=>{
+    refreshWhileVisible();
+    if(!document.hidden){syncDelivery();flushPendingBlessings()}
+    else clearTimeout(countdownTimer);
+  });
+  window.addEventListener('pageshow',e=>{
+    if(e.persisted){syncDelivery();flushPendingBlessings();refreshWhileVisible()}
+  });
+  window.addEventListener('online',()=>{resumePending();refreshWhileVisible(true)});
+  window.addEventListener('offline',updateDelivery);
+  window.addEventListener('storage',event=>{
+    if(event.key===null||[myBlessKey,oldPersonalKey,clearKey,limitKey,pendingBlessKey].includes(event.key)||
+      [jobPrefix,resultPrefix,waitPrefix].some(prefix=>event.key?.startsWith(prefix)))syncDelivery();
+  });
+  // Store screen names only. Never put text or generated pictures in history.
+  window.addEventListener('popstate',()=>{
+    opening++;
+    const state=ownScreen();
+    if(!posterModal.hidden&&state.layer!=='poster')closePoster();
+    const managing=state.layer==='records'||state.layer==='confirm';
+    if(records.open&&!managing)closeRecords(false);
+    if(recordAction&&state.layer!=='confirm')previousRecordView(false);
+    if(!blessForm.hidden&&state.layer!=='compose'&&!managing){
+      setComposing(false);$('party-again').focus({preventScroll:true});
+    }
+    if(rolling)return;
+    if(state.fireworks===visit&&unlockedParty){
+      if(party.hidden)showParty();
+      else if(managing){
+        if(blessForm.hidden)setComposing(true);
+        if(!records.open)openRecords();
+      }else if(state.layer==='compose'&&blessForm.hidden)setComposing(true);
+      else if(state.layer==='poster'&&posterModal.hidden)photo.click();
+      return;
+    }
+    if(!party.hidden)closeParty();
+    if(state.panel==='album')show(album);
+    else if(state.panel==='detail'&&found.has(state.id)){
+      if(result.hidden)prize(state.id,false);
+    }else if(state.panel==='fresh'&&found.has(state.id)){
+      if(result.hidden||currentId!==state.id)prize(state.id,false,found.size===6,undefined,true);
+    }else if(!sheet.hidden)close();
+    // A forward traversal can reopen the preview without keeping an image
+    // in history. Only rebuild an in-page preview, never start a download.
+    if(touchSave&&state.layer==='poster'&&!result.hidden&&posterModal.hidden)saveCardImage();
   });
   update();
   flushPendingBlessings();

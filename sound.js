@@ -4,10 +4,10 @@ function gameSound(controls){
   const buffers=new Map(),effects=new Set(),tails=new Set();
   const path=name=>'./assets/'+name+'.mp3';
   const beatSeconds=60/108,lead=.045;
-  let enabled=true,started=false,away=false,writing=false,scene='clouds';
+  let enabled=true,started=false,away=false,writing=false,held=false,scene='clouds';
   let ctx,bed,track,room,restoreTimer,request=0;
   let showClock=null,mediaPlaying=false,mediaBeatOffset=0;
-  const audible=()=>enabled&&started&&!away&&!document.hidden;
+  const audible=()=>enabled&&started&&!away&&!held&&!document.hidden;
 
   // The show can run silently while a WebView unlocks or the track decodes.
   function showOffset(){
@@ -247,7 +247,12 @@ function gameSound(controls){
       sync();
     },
     nightBeat,
-    composing(on){writing=on;mix()},
+    composing(on,freezeShow=false){
+      writing=on;
+      if(held===freezeShow){mix();return}
+      held=freezeShow;
+      sync();
+    },
     turn(){
       if(!enabled||away||document.hidden)return;
       if(!started)activate();

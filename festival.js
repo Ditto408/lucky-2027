@@ -9,8 +9,8 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
   const hint=party.querySelector('.party-sub span'),original=hint.textContent;
   let width,field,origins,compact,short,cx,cy,radius,weight,centerShade,skyGlow;
   let greeting,actor,actorSpan,lead=-1,finalWish,portrait;
-  let clearZone=null;
   const limited=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const lerp=(a,b,t)=>a+(b-a)*t;
   let lettersSettled=false;
   const bank=party.querySelector('.bank');
   const dancers=sheep.map(()=>({x:0,y:0,size:0,amount:0}));
@@ -124,7 +124,8 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     return {places,font,baseline,starY,twoRows};
   }
 
-  function dance(b){
+  function dance(b,rest=false){
+    const idle=rest?0:1;
     const gathering=b>53.5&&b<63.2;
     party.classList.toggle('giving',gathering);
     const together=ease((b-54.8)/2.4)*ease((64-b)/1.18);
@@ -148,10 +149,10 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       const bounce=arc((b-59.69-pair*.13)/1.58);
       const size=home.size+(spot.size-home.size)*amount;
       const turn=dir*(-10*lift(up)+7*lift(down)+amount*(4+9*bow-4*bounce)-hop*12);
-      const tilt=sway*(b>=40?7:4)*(1-amount*.8)+turn;
+      const tilt=sway*(b>=40?7:4)*(1-amount*.8)*idle+turn;
       const angle=Math.abs(tilt)*tau/360;
       const edge=size*.5*(Math.sin(angle)+Math.cos(angle))+2;
-      const x=home.x+(spot.x-home.x)*amount+size*.025*sway;
+      const x=home.x+(spot.x-home.x)*amount+size*.025*sway*idle;
       const y=home.y+(spot.y-home.y)*amount-size*(.58*hop+.16*lift(up)+.12*bounce-.078*bow);
       const px=Math.min(width-edge,Math.max(edge,x));
       const el=sheep[i];
@@ -399,23 +400,34 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     }
   }
 
-  // Free-play wish motifs pause inside the measured phrase box so long lines stay legible.
-  function hiddenByText(x,y){
-    if(!clearZone)return false;
-    const dx=(x-clearZone.x)*clearZone.sx/clearZone.rx,dy=(y-clearZone.y)/clearZone.ry;
-    return dx*dx+dy*dy<1;
-  }
+  // Free-play wish motifs stay round and organic around the phrase. A soft
+  // local shade in wish() keeps text readable without stretching the shapes.
   function light(x,y,r,tint,alpha){
     c.globalAlpha=unit(alpha);
-    if(alpha<=0||hiddenByText(x,y))return;
+    if(alpha<=0)return;
     c.drawImage(glow(tint),x-r,y-r,2*r,2*r);
   }
+  // Glow and hot core share one cached sprite so dense motifs issue one draw per spark.
+  const sparkStamps=new Map();
+  function sparkStamp(tint){
+    let stamp=sparkStamps.get(tint);
+    if(stamp)return stamp;
+    stamp=document.createElement('canvas');stamp.width=stamp.height=64;
+    const pen=stamp.getContext('2d');
+    pen.drawImage(glow(tint),0,0,64,64);
+    pen.fillStyle=white;
+    const core=64*1.08/12;
+    pen.fillRect(32-core/2,32-core/2,core,core);
+    sparkStamps.set(tint,stamp);
+    return stamp;
+  }
   function spark(x,y,r,tint,alpha,star=false){
-    if(alpha<=0||hiddenByText(x,y))return;
-    light(x,y,r*6,tint,alpha);
-    c.fillStyle=white;
-    c.fillRect(x-r*.54,y-r*.54,r*1.08,r*1.08);
+    if(alpha<=0)return;
+    c.globalAlpha=unit(alpha);
+    const span=r*6;
+    c.drawImage(sparkStamp(tint),x-span,y-span,span*2,span*2);
     if(star){
+      c.fillStyle=white;
       c.fillRect(x-r*4,y-.5,r*8,1);
       c.fillRect(x-.5,y-r*5.5,1,r*11);
     }
@@ -1064,134 +1076,198 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     }
   }
 
-  // New motifs follow the measured phrase: short wishes get a tighter ring,
-  // long ones a wider oval so the centre stays open for the text.
-  function wishHalo(size){
-    return {rx:clearZone?.rx||size*.72,ry:clearZone?.ry||size*.52,
-      wide:Math.min(size*1.62,(clearZone?.frameW||field.width)*.47)};
-  }
-  // Hanging fireflies on a loose oval, swaying like tiny wind chimes.
-  function wishChimes(age,x,y,size,lean){
-    const hole=wishHalo(size);
-    const open=1-Math.exp(-2.9*age);
-    const fade=unit(age*3.4)*unit((3-age)*1.5);
-    const fall=unit(age-2.02)**2,dot=limited(size/108,.8,1.95);
-    const rx=limited(Math.max(size*.9,hole.rx+size*.16),size*.9,hole.wide);
-    const ry=limited(Math.max(size*.68,hole.ry+size*.44),size*.68,size*1.2);
-    const beams=lean?6:compact?7:8;
-    for(let i=0;i<beams;i++){
-      const a=i*tau/beams+.42+.09*Math.sin(age*1.2+i*1.7);
-      const sway=Math.sin(age*2.5+i*1.35)*size*.055;
-      const bx=x+Math.cos(a)*rx*open+sway*.35,by=y+Math.sin(a)*ry*open+fall*size*.38;
-      const tint=i%3===0?'#ffe58a':i%3===1?'#a9f5da':'#c6dcff';
-      light(bx,by,dot*18,tint,fade*.46);
-      const hang=size*(.2+.045*Math.sin(i*2.3));
-      const count=lean?4:6;
-      for(let j=0;j<count;j++){
-        const q=(j/(count-1))**1.55,tip=j===count-1;
-        const px=bx+sway*q*1.4+Math.sin(age*2.2+i+j*.7)*size*.02*q;
-        const py=by+hang*q+fall*size*.35*q;
-        const tw=.55+.45*Math.cos(age*6.1+i*2.2+j*.85);
-        if(tip)light(px,py,dot*24,tint,fade*(.25+.25*tw));
-        spark(px,py,dot*(tip?1.62:.86+.52*tw),tip&&i%2===0?'#fff7d2':tint,
-          fade*(.42+.6*tw)*(1-q*.3),tip&&tw>.4);
+  // ── 新款圆形祝福烟花（保持球形比例，不横向拉伸）────────────────────────
+  // 星河流转：三条松散旋臂绕过文字，暖金核心、青蓝中段、淡紫外缘。
+  function wishGalaxy(age,x,y,size,lean){
+    const open=1-Math.exp(-3.05*age);
+    const fade=unit(age*3.6)*unit((3.05-age)*1.42);
+    const fall=unit(age-1.95)**2,dot=limited(size/116,.66,2);
+    const R=size*open,per=lean?20:compact?34:52;
+    for(let arm=0;arm<3;arm++){
+      for(let n=0;n<per;n++){
+        const u=(n+.35+.5*Math.sin(n*1.37+arm))/per,d=Math.pow(unit(u),.7);
+        const scatter=ease((age-1.25)/1.55)*u;
+        const spin=arm*tau/3+u*4.2+age*(.41+.085*arm+.12*u)+
+          (.045+.26*scatter)*Math.sin(n*7.31+arm*2.1+age*1.3);
+        const px=x+Math.cos(spin)*R*d,py=y+Math.sin(spin)*R*d+fall*size*(.32+.26*Math.sin(n*4.3))*u;
+        const tint=u<.26?'#ffe9a6':u<.6?'#91e9ff':'#b49cff';
+        const tw=.68+.32*Math.cos(age*6+arm*17+n*2.13);
+        const power=fade*(1-u*.34)*(.58+.42*tw);
+        spark(px,py,dot*(1.42-.56*u)*tw,tint,power*1.26,u>.78&&n%9===2&&tw>.72);
+        if(!lean&&n%4===0){
+          const back=spin-.15-u*.1,d2=d*.92;
+          spark(x+Math.cos(back)*R*d2,y+Math.sin(back)*R*d2+fall*size*.48*u,
+            dot*.62,tint,power*.5*unit(age*4));
+        }
+        if(!lean&&n%10===3)light(px,py,dot*(10-4.5*u),tint,power*.24);
       }
     }
-    const flies=lean?11:compact?17:25;
-    for(let i=0;i<flies;i++){
-      const t=(age*.43+i*.137)%1;
-      const a=i*2.39996+age*(i%2?.24:-.17),d=.5+.5*t;
-      const u=Math.cos(a)*rx*d+Math.sin(age*1.7+i)*size*.045;
-      const v=Math.sin(a)*ry*d-size*.24*t*t+fall*size*.32*t;
-      const gl=.5+.5*Math.cos(age*7+i*3.1);
-      spark(x+u,y+v,dot*(.6+.95*gl),i%4===0?'#fff3b0':i%4===1?'#b8ffe6':'#ffd89c',
-        fade*(1-t)*(.48+.52*gl)*2.1);
+    light(x,y,dot*32,'#ffdf9a',fade*.54*(1-unit((age-1.6)/1.2)*.5));
+    light(x,y,dot*14,white,fade*.76);
+    spark(x,y,dot*2.3,white,fade);
+    const dust=lean?14:compact?22:34;
+    for(let i=0;i<dust;i++){
+      const a=i*2.39996+age*.2*(i%2?1:-1),d=.22+.76*Math.sqrt((i+.5)/dust);
+      const tw=.55+.45*Math.cos(age*4.6+i*1.9);
+      spark(x+Math.cos(a)*R*d,y+Math.sin(a)*R*d+fall*size*.34,
+        dot*.56*d,tw>.74?'#fff5d6':'#bfe4ff',fade*(.34+.5*tw)*unit(age*3.4));
     }
   }
-  // Dandelion seeds let go in two waves, each with a tiny tuft and soft wake.
-  function wishDandelion(age,x,y,size,lean){
-    const hole=wishHalo(size);
-    const fade=unit(age*3.5)*unit((3-age)*1.45);
-    const fall=unit(age-1.98)**2,dot=limited(size/105,.75,1.95);
-    const rx=limited(Math.max(size*.95,hole.rx+size*.28),size*.95,hole.wide);
-    const ry=limited(Math.max(size*.72,hole.ry+size*.42),size*.72,size*1.2);
-    const seeds=lean?10:compact?15:22;
-    for(let i=0;i<seeds;i++){
-      const wave=i%2?.4:0;
-      const t=unit((age-wave)/2.05);
-      if(t<=0)continue;
-      const grow=1-Math.exp(-3.6*t);
-      const a=i*2.39996+wave*.6+.1*Math.sin(age*1.25+i);
-      const layer=.58+.42*((i*5)%7)/6;
-      const d=layer*grow;
-      const sway=Math.sin(age*2.15+i*1.9)*size*.055*t;
-      const drift=fall*size*.3*(.55+.45*Math.sin(i*3.7));
-      const px=x+Math.cos(a)*rx*d+sway,py=y+Math.sin(a)*ry*d+drift+size*.045*t*t;
-      const tw=.68+.32*Math.cos(age*6.3+i*2.4);
-      const tint=i%3===0?'#ffe8a2':i%3===1?'#fff8e4':'#c8f2ff';
-      const power=fade*(1-t*.62)*(.58+.42*tw);
-      light(px,py,dot*13,tint,power*.72);
-      spark(px,py,dot*1.4,tint,power*1.38,i%6===0&&tw>.74);
-      const spin=a+age*.45,len=size*(.062+.036*(1-t));
-      for(let k=0;k<5;k++){
-        const b=spin+k*tau/5,reach=len*(k%2?.82:1);
-        spark(px+Math.cos(b)*reach,py+Math.sin(b)*reach,dot*.62,'#fff8dc',power*1.02);
-      }
-      if(!lean&&i%2===0)spark(px-Math.cos(a)*len*.95,py-Math.sin(a)*len*.95+size*.02,dot*.55,tint,power*.58);
-    }
-  }
-  // A crown of twinkling stars with short hanging strands sheds fine gold dust.
-  function wishGarland(age,x,y,size,lean){
-    const hole=wishHalo(size);
-    const fade=unit(age*3.4)*unit((3-age)*1.4);
-    const fall=unit(age-2.0)**2,dot=limited(size/126,.68,1.8);
-    const rx=limited(Math.max(size*.92,hole.rx+size*.18),size*.92,hole.wide);
-    const ry=limited(Math.max(size*.62,hole.ry+size*.42),size*.62,size*1.16);
-    const sweep=unit(age/.72),lamps=lean?9:compact?12:15;
-    for(let i=0;i<lamps;i++){
-      const u=i/(lamps-1),edge=Math.abs(u-.5)*2;
-      if(sweep<edge*.82)continue;
-      const a=Math.PI+u*Math.PI;
-      const sway=Math.sin(age*1.6+u*5.4)*size*.035;
-      const px=x+Math.cos(a)*rx,py=y+Math.sin(a)*ry+sway+fall*size*.32*(.35+edge);
-      const tw=(.5+.5*Math.sin(age*6.4-u*7.2+i*.9))**2;
-      const tint=i%3===0?'#ffe58c':i%3===1?'#fff6d8':'#ffe0a0';
-      light(px,py,dot*13,tint,fade*(.32+.38*tw));
-      spark(px,py,dot*(.95+.9*tw),tint,fade*(.5+.5*tw),tw>.5);
-      if(!lean||i%2===0){
-        const hang=size*(.15+.04*Math.sin(i*3.1));
-        for(let k=0;k<3;k++){
-          const q=(k+1)/3;
-          const dx=px+sway*q*.6+Math.sin(age*2.4+k+i*2)*size*.018*q;
-          const dy=py+hang*q*(.82+.12*Math.sin(age*2.2+i));
-          const gl=.5+.5*Math.sin(age*5.2+i*1.7+k*1.4);
-          spark(dx,dy,dot*(.42+.32*gl),k===2?'#fff1b8':tint,fade*(1-q*.55)*(.32+.5*gl));
+  // 锦绣牡丹：三层弯瓣由内向外舒展，玫红、杏橙到香槟金，花心洒下金粉。
+  function wishPeony(age,x,y,size,lean){
+    const fade=unit(age*3.4)*unit((3.02-age)*1.45);
+    const fall=unit(age-1.92)**2,dot=limited(size/118,.72,1.95);
+    const R=size*(1-Math.exp(-3.2*age));
+    const layers=[
+      {n:lean?7:compact?10:14,r0:.18,r1:1.0,bend:.24,delay:0,inner:'#ff9b6e',outer:'#ff5b7f',tip:'#ffe6a8',w:1.1},
+      {n:lean?6:compact?9:12,r0:.1,r1:.73,bend:-.32,delay:.08,inner:'#ffd08a',outer:'#ff9a4f',tip:'#fff2c0',w:1.26},
+      {n:lean?5:compact?7:10,r0:.05,r1:.45,bend:.38,delay:.14,inner:'#fff6cd',outer:'#ffd166',tip:'#fffbe8',w:1.44}
+    ];
+    for(const L of layers){
+      const growth=unit((age-L.delay)/1.05);
+      if(growth<=0)continue;
+      for(let i=0;i<L.n;i++){
+        const a=i*tau/L.n+(i%2?.5:0)*L.bend*.14+L.bend*(age-.6)*.16;
+        const petal=L.r1*(.84+.16*((i*7)%5)/4);
+        const pts=lean?4:compact?5:6;
+        for(let k=0;k<pts;k++){
+          const q=(k+1)/pts,d=L.r0+(petal-L.r0)*q*ease(growth);
+          // The tips break free before gravity pulls them through the petals.
+          const loose=ease((age-.93)/1.28);
+          const aa=a+L.bend*q*q*.62+(.024+.19*loose)*Math.sin(i*13.7+k*8.3);
+          const py=y+Math.sin(aa)*R*d+size*(.19*loose+fall*(.22+.38*q))*(1+.38*Math.sin(i+k*7));
+          const px=x+Math.cos(aa)*R*d;
+          const tw=.68+.32*Math.cos(age*6.2+i*1.7+k*.85);
+          const color=k===pts-1?L.tip:q<.5?L.inner:L.outer;
+          const power=fade*(.62+.38*tw)*(1-q*.18)*(1-loose*(k%2?.78:.26));
+          const thick=L.w*(.64+.5*Math.sin(Math.PI*Math.min(1,q*1.1)));
+          spark(px,py,dot*thick*tw,color,power*1.2,k===pts-1&&i%2===0&&tw>.72);
+          if(k===pts-1&&!lean)light(px,py,dot*5.4,color,power*.18);
         }
       }
     }
-    const low=lean?6:compact?9:12;
-    for(let i=0;i<low;i++){
-      const appear=unit((age-.28)/.9);
-      if(!appear)continue;
-      const u=(i+.5)/low,a=u*Math.PI;
-      const px=x+Math.cos(a)*rx*.98+Math.sin(age*1.5+i)*size*.02,
-            py=y+Math.sin(a)*ry*.92+fall*size*.3;
-      const tw=.5+.5*Math.sin(age*4.9+u*8+i*1.3);
-      spark(px,py,dot*(.4+.55*tw),i%2?'#ffe9b0':'#d7e8ff',
-        fade*appear*(.24+.34*tw),i%4===0&&tw>.72);
+    const stam=lean?10:compact?16:24;
+    for(let i=0;i<stam;i++){
+      const a=i*2.39996+age*.34,d=.05+.24*((i*7)%9)/9;
+      const tw=.5+.5*Math.cos(age*8.4+i*1.9);
+      spark(x+Math.cos(a)*R*d,y+Math.sin(a)*R*d,dot*(.92+.58*tw),
+        i%3?'#ffe58a':'#fff8dc',fade*(.55+.45*tw)*unit(age*4));
     }
-    const dust=lean?9:compact?14:20;
+    light(x,y,dot*30,'#ffb04a',fade*.5*(1-unit((age-1.4)/1.4)*.55));
+    light(x,y,dot*12,'#fff4cf',fade*.7);
+    const embers=lean?9:compact?15:22;
+    for(let i=0;i<embers;i++){
+      const t=unit((age-1.2-i*.035)/1.15);if(t<=0||t>=1)continue;
+      const a=i*2.39996+.4,d=.86+.22*t;
+      spark(x+Math.cos(a)*R*d,y+Math.sin(a)*R*d+fall*size*.55*t+size*.1*t*t,
+        dot*.76,'#ffe7a6',fade*(1-t)*.68,i%6===0);
+    }
+  }
+  // 流星回旋：几颗彩色小流星沿自己的圆形轨道滑过，拖着弯曲光尾与碎星。
+  function wishMeteors(age,x,y,size,lean){
+    const open=1-Math.exp(-2.75*age);
+    const fade=unit(age*3.35)*unit((3.02-age)*1.45);
+    const fall=unit(age-1.86)**2,dot=limited(size/114,.72,1.9);
+    const R=size*open,count=lean?4:compact?6:7;
+    const tints=['#ffd76a','#ff8fb2','#8fe9ff','#c3a8ff','#9dffd9','#ffb36d','#fff0c2'];
+    for(let i=0;i<count;i++){
+      const dir=i%2?1:-1,tint=tints[i%tints.length];
+      const rad=R*(.58+.38*((i*4)%5)/4)*(1+.05*Math.sin(age*1.7+i*2.2));
+      // Shed the orbit along its tangent before gravity takes over.
+      const speed=dir*(.58+.1*(i%3)),release=Math.max(0,age-1.32-i*.075);
+      const head=i*tau/count+(age-release)*speed+.45;
+      const tail=lean?8:compact?12:16;
+      for(let j=tail-1;j>=0;j--){
+        const q=j/(tail-1),fly=Math.max(0,release-q*.82),a=head-dir*q*.95*unit(1-release*.68);
+        const r=rad*(1-.1*q*q);
+        const cos=Math.cos(a),sin=Math.sin(a),drift=speed*fly*.63;
+        const px=x+(cos-sin*drift)*r,py=y+(sin+cos*drift)*r+fall*size*(.34+.26*q);
+        const pulse=.72+.28*Math.cos(age*7+i*2.3-j*.42);
+        if(j===0){
+          light(px,py,dot*12,tint,fade*.44);
+          light(px,py,dot*5,'#fff6dc',fade*.5);
+          spark(px,py,dot*(1.85+.25*pulse),tint,fade,pulse>.5);
+          spark(px,py,dot*1.05,'#fff9e0',fade*.88);
+        }else{
+          const c=j>tail*.55?tint:'#fff0cf';
+          spark(px,py,dot*(1.22-.78*q)*pulse,c,fade*(1-q)*.92,j===4&&pulse>.82);
+          if(j%4===0&&!lean)light(px,py,dot*3.8,tint,fade*(1-q)*.15);
+        }
+      }
+    }
+    const dust=lean?14:compact?22:34;
     for(let i=0;i<dust;i++){
-      const u=(i+.5)/dust,a=Math.PI+u*Math.PI;
-      const t=unit((age*.44+i*.193)%1);
-      const px=x+Math.cos(a)*rx*(.94+.05*Math.sin(i*2.2))+Math.sin(age*2+i)*size*.04;
-      const py=y+Math.sin(a)*ry+size*(.11+t*.42)+fall*size*.22;
-      const gl=.55+.45*Math.cos(age*7+i);
-      spark(px,py,dot*.5,'#ffe9a6',fade*(1-t)*gl*.9);
+      const a=i*2.39996+age*.16*(i%2?1:-1),d=.2+.76*Math.sqrt((i+.5)/dust);
+      const tw=.55+.45*Math.cos(age*5+i*1.7);
+      spark(x+Math.cos(a)*R*d,y+Math.sin(a)*R*d+fall*size*.4,
+        dot*.5*d,tw>.76?'#fff3c8':tints[i%tints.length],fade*(.3+.5*tw)*unit(age*3.3));
     }
+    light(x,y,dot*16,'#cfd6ff',fade*.24*(1-unit((age-1.5)/1.3)));
+  }
+  // 流萤星野：立体空间里慢慢呼吸、漂浮的萤火，带柔光、小尾迹与薄雾。
+  function wishFireflies(age,x,y,size,lean){
+    const fade=unit(age*3.3)*unit((3.02-age)*1.45);
+    const fall=unit(age-2.05)**2,dot=limited(size/112,.74,1.9);
+    const R=size*(1-Math.exp(-2.6*age));
+    const count=lean?12:compact?18:26;
+    for(let i=0;i<count;i++){
+      const s1=i*2.39996,s2=i*1.618+1.3;
+      const lat=Math.sin(age*(.38+.1*(i%4))+s1)*1.08;
+      const lon=age*(.3*(i%2?1:-1))+s2;
+      const depth=.44+.5*(.5+.5*Math.sin(s1*2+age*.6));
+      const px=x+Math.cos(lat)*Math.cos(lon)*R*depth+Math.sin(age*1.3+s2)*size*.055;
+      const py=y+Math.sin(lat)*R*depth-size*.035*age+fall*size*.42*.6;
+      const pulse=.5+.5*Math.sin(age*(2.8+(i%5)*.44)+s1*2);
+      const tw=.34+.66*pulse*pulse;
+      const tint=i%4===0?'#b8ffe0':i%4===1?'#ffe3a0':i%4===2?'#d5e2ff':'#ffd3a1';
+      const power=fade*tw*(.74+.26*((i%3)/2))*unit(age*3.8);
+      light(px,py,dot*(11+.16*size)*depth,tint,power*.5);
+      spark(px,py,dot*(1.05+.95*pulse)*depth,tint,power*1.4,i%5===0&&pulse>.55);
+      c.fillStyle=white;c.globalAlpha=unit(power*1.1);
+      c.fillRect(px-dot*.62,py-dot*.62,dot*1.24,dot*1.24);
+      if(i%4===0&&pulse>.58){
+        c.fillStyle='#fff8e2';c.globalAlpha=unit(power*.82);
+        c.fillRect(px-dot*4.6,py-.55,dot*9.2,1.1);c.fillRect(px-.55,py-dot*4.6,1.1,dot*9.2);
+      }
+    }
+    const veil=lean?12:compact?20:30;
+    for(let i=0;i<veil;i++){
+      const a=i*2.39996+age*.16,d=.28+.68*((i*7)%11)/10;
+      const px=x+Math.cos(a)*R*d,py=y+Math.sin(a)*R*d-size*.04*age+fall*size*.34;
+      spark(px,py,dot*.52,'#fff0c4',fade*(.26+.3*(.5+.5*Math.cos(age*4+i)))*unit(age*3.6));
+    }
+    light(x,y,size*.34,'#8fe9ff',fade*.15);
+    light(x,y,size*.18,'#ffe6a8',fade*.26);
   }
 
   // Draw once per visible text wish. The same wish keeps its motif on resize.
+  // Twin comets chase each other then shed short showers. The gold variant
+  // turns into a fan of falling sparks rather than a closed graphic.
+  function wishTrails(golden,age,x,y,size,lean){
+    const dot=limited(size/108,.75,1.84),count=golden?4:2;
+    const steps=lean?10:compact?16:21;
+    for(let i=0;i<count;i++){
+      const tint=golden?(i%2?'#ffc255':'#fff2a7'):(i?'#92efff':'#ffcd75');
+      const start=i*tau/count+(golden?.52:0);
+      for(let j=0;j<steps;j++){
+        const q=j/steps,t=age-.042*j-i*.036;
+        if(t<0)break;
+        const p=unit((t-1.34)/1.46),drift=p*p;
+        const angle=start+(golden?.74:2.45)*(1-Math.exp(-t*1.6))+t*(golden?.16:.52);
+        const radius=size*(1-Math.exp(-3.1*t))*(golden?.84:.91);
+        const px=x+Math.cos(angle)*radius;
+        const py=y+Math.sin(angle)*radius+size*drift*(golden?.71:.4);
+        const alpha=unit(t*6)*unit((3-age)*1.62)*(1-q);
+        const f=j===0?2.3:1.34-q*.74;
+        spark(px,py,dot*f,tint,alpha,j===0);
+        if(!j)light(px,py,14*dot,tint,alpha*.7);
+        if(j%2||lean)continue;
+        const spread=size*(.03+.16*p)*q;
+        spark(px+spread*Math.cos(j*4),py+spread*(2+Math.sin(i+j*3)),
+          dot*.72,white,alpha*(.67+.31*Math.cos(age*10+j)));
+      }
+    }
+  }
   const styles=[
     {scale:.72,draw:wishComets},
     {scale:.76,draw:signature.bind(null,1)},
@@ -1202,21 +1278,32 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     {scale:.78,draw:wishSparks.bind(null,'tide')},
     {scale:.78,draw:wishSparks.bind(null,'blossom')},
     {scale:.78,draw:wishSparks.bind(null,'stardust')},
-    {scale:.82,draw:wishChimes,own:true},
-    {scale:.83,draw:wishDandelion,own:true},
-    {scale:.84,draw:wishGarland,own:true}
+    {scale:.8,draw:wishGalaxy},
+    {scale:.70,draw:wishPeony},
+    {scale:.82,draw:wishMeteors},
+    {scale:.82,draw:wishFireflies},
+    {scale:.84,draw:wishTrails.bind(null,false)},
+    {scale:.78,draw:wishTrails.bind(null,true)}
   ];
-  const remaining=[];
-  let previous;
-  function nextStyle(){
+  const shortBag=[],longBag=[];
+  let previous,peonyRound=false;
+  function nextStyle(length){
+    const long=length>14,remaining=long?longBag:shortBag;
     if(!remaining.length){
-      for(let i=0;i<styles.length;i++)remaining.push(i);
+      if(long)remaining.push(0,3,6,8,9,11,12,13,14);
+      else{
+        peonyRound=!peonyRound;
+        for(let i=0;i<styles.length;i++)if(i!==10||peonyRound)remaining.push(i);
+      }
       for(let i=remaining.length-1;i>0;i--){
         const j=Math.floor(Math.random()*(i+1));
         [remaining[i],remaining[j]]=[remaining[j],remaining[i]];
       }
-      const last=remaining.length-1;
-      if(remaining[last]===previous)[remaining[0],remaining[last]]=[remaining[last],remaining[0]];
+    }
+    const last=remaining.length-1;
+    if(remaining[last]===previous){
+      if(!last)return previous=previous===12?9:12;
+      [remaining[0],remaining[last]]=[remaining[last],remaining[0]];
     }
     previous=remaining.pop();
     return previous;
@@ -1233,36 +1320,17 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
       signature(item.id,stageTime-1,cx,y,r,lean);
       soloist(item.id,stageTime,cx,y,r,lean);
     }else if(t<2.38){
-      if(!item.fromSheep&&item.styleIndex===undefined)item.styleIndex=nextStyle();
+      if(!item.fromSheep&&item.styleIndex===undefined)item.styleIndex=nextStyle(item.length);
       const style=item.fromSheep?null:styles[item.styleIndex];
       const scale=style?style.scale:1;
-      const base=Math.min(item.radius*1.14,field.height*(item.featured ? .45:.275))*scale;
+      // v75 circular composition: the same radius for every phrase length;
+      // readability comes from the local shade below, never from flattening.
+      const r=Math.min(item.radius*1.14,field.height*(item.featured ? .45:.275))*scale;
       const age=t*1.26+.04;
-      let patternR=base;
-      if(style){
-        // Adaptive margin: a longer phrase opens a wider hollow, and the motif
-        // may grow a little while staying inside its own text band.
-        const halfW=item.width*.5,halfH=item.height*.5;
-        const padX=limited(halfH*.34,10,22),padY=limited(halfH*.24,7,15);
-        const band=item.frameH||field.height;
-        const cap=Math.min(band*.46,item.radius*1.18);
-        patternR=Math.max(base,Math.min(cap,(halfW+padX)*.7));
-        // Classic circular motifs stretch gently into an oval around long phrases;
-        // the three newest motifs shape their own hollow from this box.
-        const sx=style.own?1:limited((halfW+padX)/(patternR*.94),1,1.6);
-        clearZone={x:item.x,y:item.y-lift,rx:halfW+padX,ry:halfH+padY,sx,frameW:item.frameW};
-        c.save();
-        if(sx>1){
-          const oy=item.y-lift;
-          c.translate(item.x,oy);c.scale(sx,1);c.translate(-item.x,-oy);
-        }
-        style.draw(age,item.x,item.y-lift,patternR,lean);
-        c.restore();
-        clearZone=null;
-      }else signature(item.id,age,item.x,item.y-lift,base,lean);
+      if(style)style.draw(age,item.x,item.y-lift,r,lean);
+      else signature(item.id,age,item.x,item.y-lift,r,lean);
       c.globalCompositeOperation='source-over';
-      // Long wishes cross the inner rim. Dim those sparks behind the letters.
-      const contrast=scale<1&&item.width>patternR*1.1 ? .76:.54;
+      const contrast=scale<1&&item.width>r*1.1 ? .76:.54;
       shade(item.x,item.y-lift,item.width*.8+20,item.height*1.2+12,
         contrast*unit((t-.08)*4)*unit(3-age));
     }
@@ -1277,5 +1345,5 @@ function festivalActs({c,glow,party,sheep,shows,lights}){
     for(const el of sheep)el.style.removeProperty('z-index');
     hint.textContent=original;
   }
-  return {begin,layout,dance,background,foreground,night,wish,land,finish};
+  return {begin,layout,dance,background,foreground,night,wish,comets:wishTrails,land,finish};
 }

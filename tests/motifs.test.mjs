@@ -9,6 +9,7 @@ const source = fs.readFileSync(new URL('../festival.js', import.meta.url), 'utf8
 function makeContext() {
   const calls = [];
   const bad = [];
+  const scales = [];
   const methods = ['save', 'restore', 'translate', 'scale', 'fillRect', 'drawImage',
     'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'stroke', 'ellipse', 'arc', 'closePath'];
   const c = { globalAlpha: 1, globalCompositeOperation: 'source-over', fillStyle: '', strokeStyle: '', lineWidth: 1 };
@@ -18,15 +19,17 @@ function makeContext() {
   for (const name of methods) {
     c[name] = (...args) => {
       for (const a of args) if (typeof a === 'number' && !Number.isFinite(a)) bad.push(name);
+      // The source-over shade() ellipse is intentional; motifs drawn in lighter mode stay round.
+      if (name === 'scale' && c.globalCompositeOperation === 'lighter') scales.push(args);
       calls.push(name);
     };
   }
-  return { c, calls, bad };
+  return { c, calls, bad, scales };
 }
 
 test('all wish motifs draw finite frames for short and long phrases', () => {
   const c = makeContext();
-  const { c: ctx, calls, bad } = c;
+  const { c: ctx, calls, bad, scales } = c;
   const party = {
     querySelector(sel) {
       return sel === '.bank' ? { style: { removeProperty() {} } } : { textContent: ' · 点小羊接祝福' };
@@ -69,7 +72,7 @@ test('all wish motifs draw finite frames for short and long phrases', () => {
   ];
   for (const box of boxes) {
     for (const lean of [false, true]) {
-      for (let styleIndex = 0; styleIndex < 12; styleIndex++) {
+      for (let styleIndex = 0; styleIndex < 15; styleIndex++) {
         let drew = 0;
         for (let t = 0.04; t < 2.36; t += 0.14) {
           const before = calls.length;
@@ -86,4 +89,17 @@ test('all wish motifs draw finite frames for short and long phrases', () => {
     }
   }
   assert.deepEqual(bad, [], 'non-finite coordinates reached the canvas');
+  let previous=-1;
+  for(let i=0;i<100;i++){
+    const length=i%3===0?9:32;
+    const item={node:{hidden:false},pattern:true,x:210,y:150,width:300,height:56,length,radius:96};
+    acts.wish(item,.6,0,false);
+    assert.notEqual(item.styleIndex,previous);
+    if(length>14)assert.notEqual(item.styleIndex,10,'dense peonies stay off long wishes');
+    previous=item.styleIndex;
+  }
+  for (const args of scales) {
+    assert.ok(args.length < 2 || Math.abs(args[0] - args[1]) < 1e-6,
+      'wish motifs stay circular and never stretch horizontally');
+  }
 });
