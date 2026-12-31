@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import '../worker/moderation.js';
 import '../wish-pool.js';
 
@@ -12,6 +14,115 @@ function seeded(seed = 70) {
 }
 const wishes = n => Array.from({ length: n }, (_, i) => '好事' + i);
 const take = (pool, n, auto = false) => Array.from({ length: n }, () => pool.next(auto));
+
+const script = new vm.Script(fs.readFileSync(new URL('../wish-pool.js', import.meta.url), 'utf8'));
+function tab() {
+  const data = new Map();
+  return { data, getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+}
+function reopen(sessionStorage, random = seeded()) {
+  const ctx = { sessionStorage, blessingPolicy: globalThis.blessingPolicy };
+  script.runInNewContext(ctx);
+  return ctx.createWishPool(random);
+}
+function light(pool, automatic = true) {
+  const text = pool.next(automatic, [], true);
+  assert.ok(text);
+  pool.light(text);
+  return text;
+}
+
+test('one actual burst per reload covers the public feed once per round in the same tab', () => {
+  const storage = tab(), list = wishes(29);
+  const shown = [];
+  for (let i = 0; i < 58; i++) {
+    const pool = reopen(storage);
+    pool.set(list);
+    shown.push(light(pool, i % 2 === 0));
+  }
+  assert.deepEqual(new Set(shown.slice(0, 2)), new Set(list.slice(0, 2)));
+  assert.deepEqual(new Set(shown.slice(0, 29)), new Set(list));
+  assert.deepEqual(new Set(shown.slice(29)), new Set(list));
+  assert.notEqual(shown[28], shown[29]);
+  const other = reopen(tab());
+  other.set(list);
+  assert.deepEqual(new Set([light(other), light(other)]), new Set(list.slice(0, 2)));
+});
+
+test('new arrivals cannot starve older wishes even with a reload after every burst', () => {
+  for (const random of [() => 0, () => .9999, seeded()]) {
+    const storage = tab(), base = wishes(20), list = [...base], shown = [];
+    for (let i = 0; i < 32; i++) {
+      const pool = reopen(storage, random);
+      list.unshift('新祝福' + i);
+      pool.set(list);
+      shown.push(light(pool));
+      if (i % 3 === 0) assert.ok(list.slice(0, 2).includes(shown[i]));
+    }
+    assert.equal(new Set(shown).size, shown.length);
+    assert.ok(base.every(text => shown.includes(text)));
+  }
+});
+
+test('only public lights persist, not flights, defaults, featured messages or personal encores', () => {
+  const storage = tab(), pool = reopen(storage, () => 0), list = wishes(24);
+  pool.set(['默认文案'], [], 0);
+  light(pool);
+  pool.set(list, ['个人旧祝福']);
+  pool.featured('个人临时祝福');
+  pool.light('个人临时祝福');
+  const flight = pool.next(true, [], true);
+  pool.release(flight);
+  assert.equal(storage.data.size, 0);
+  assert.equal(light(pool), flight);
+  for (let i = 0; i < 7; i++) light(pool);
+  const saved = [...storage.data.values()];
+  assert.equal(saved.length, 1);
+  const marks = JSON.parse(saved[0]);
+  assert.equal(marks.length, 8);
+  assert.ok(marks.every(Number.isSafeInteger));
+  assert.equal(light(pool), '个人旧祝福');
+  assert.deepEqual([...storage.data.values()], saved);
+});
+
+test('closing during a launch leaves it eligible and an interrupted visit can return it', () => {
+  const storage = tab(), list = wishes(12);
+  const before = reopen(storage);
+  before.set(list);
+  const first = light(before);
+  const pending = before.next(true, [first], true);
+  const after = reopen(storage);
+  after.set(list);
+  assert.equal(light(after), pending);
+  before.release(pending);
+  assert.equal(light(before), pending);
+  before.release(first);
+  assert.equal(new Set([first, pending, ...take(before, 10)]).size, 12);
+});
+
+test('an acknowledged public submission remains eligible after reload, including with a cached feed', () => {
+  const storage = tab(), base = wishes(20), text = '刚刚送出的新祝福';
+  const before = reopen(storage);
+  before.set(base);
+  const seen = [light(before), light(before)];
+  before.featured(text);
+  before.set([text, ...base], [text]);
+  const after = reopen(storage);
+  after.set(base);
+  after.set([text, ...base], [text]);
+  const rest = Array.from({length:19}, () => light(after));
+  assert.ok(rest.slice(0, 3).includes(text));
+  assert.deepEqual(new Set([...seen, ...rest]), new Set([text, ...base]));
+});
+
+test('corrupt or unavailable session storage never blocks public playback', () => {
+  const blocked = () => { throw Error('disabled'); };
+  for (const store of [{getItem: blocked, setItem: blocked}, {getItem: () => '{', setItem: blocked}]) {
+    const pool = reopen(store), list = wishes(8);
+    pool.set(list);
+    assert.deepEqual(new Set(list.map(() => light(pool))), new Set(list));
+  }
+});
 
 test('50 messages each appear once a round, including after feed refreshes', () => {
   const pool = createWishPool(seeded()), list = wishes(50);

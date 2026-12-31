@@ -136,53 +136,99 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation,loadPolicy){
     // Keep the public feed intact. The pool deduplicates local history against it.
     const mine=new Set(myBlessings.map(s=>shortFortune(s.trim())));
     const shared=[...new Set(sharedBlessings.map(s=>shortFortune(s.trim())))];
-    if(shared.length<6)shared.push(...defaultBlessings.filter(s=>!mine.has(s)));
-    sky?.setBlessings(shared,[...mine]);
+    const publicCount=shared.length;
+    if(publicCount<6)shared.push(...defaultBlessings.filter(s=>!mine.has(s)));
+    sky?.setBlessings(shared,[...mine],publicCount);
   }
   const feedCacheKey='lucky-sheep-2027.public-blessings.v2';
-  const feedTTL=15000;
-  let refreshedAt=0,feedTimer,feedRevision=0,feedFailures=0,feedRetryAt=0;
-  // Older tabs can still write the old cache. Use it only on first upgrade,
-  // and revalidate immediately even if its timestamp was recent.
-  function restoreFeed(){
+  const feedLimitKey=feedCacheKey+'.retry';
+  const feedTTL=15000,entryTTL=5000;
+  let refreshedAt=0,sourceAt=0,seenCache,feedTimer,feedRevision=0;
+  let feedFailures=0,feedRetryAt=0,backoffUntil=0;
+  function setPublicItems(items){
+    const next=publicItems(items);
+    if(next.length===sharedBlessings.length&&next.every((s,i)=>s===sharedBlessings[i]))return;
+    sharedBlessings=next;
+    syncBlessingPool();
+  }
+  // Re-read the latest snapshot, never an older queued storage event.
+  // sourceAt orders requests and confirmed POSTs. Only a full GET renews ts.
+  function restoreFeed(initial=false,minimum=0){
+    if(!policy)return false;
     try{
       const saved=localStorage.getItem(feedCacheKey);
+      if(!initial&&(!saved||saved===seenCache))return false;
       const cached=JSON.parse(saved??localStorage.getItem('lucky-sheep-2027.gh-blessings.v1'));
-      if(!Array.isArray(cached?.items))return;
-      sharedBlessings=publicItems(cached.items);
-      if(saved&&cached.ts>0&&cached.ts<=Date.now())refreshedAt=cached.ts;
-    }catch{}
+      if(!Array.isArray(cached?.items)||cached.items.some(s=>typeof s!=='string'))return false;
+      const now=Date.now(),valid=t=>Number.isFinite(t)&&t>0&&t<=now;
+      const ts=saved&&valid(cached.ts)?cached.ts:0;
+      const stamp=saved&&valid(cached.sourceAt)?cached.sourceAt:ts;
+      if(!initial&&(!stamp||stamp<minimum||stamp<sourceAt&&sourceAt<=now))return false;
+      seenCache=saved;
+      if(ts>refreshedAt)feedFailures=backoffUntil=0;
+      refreshedAt=ts;sourceAt=stamp;
+      setPublicItems(cached.items);
+      return true;
+    }catch{return false}
   }
-  function storeFeed(){
-    try{localStorage.setItem(feedCacheKey,JSON.stringify({ts:refreshedAt,items:sharedBlessings}))}catch{}
-    syncBlessingPool();
+  function storeFeed(stamp){
+    sourceAt=stamp;
+    try{
+      const raw=JSON.stringify({ts:refreshedAt,sourceAt,items:sharedBlessings});
+      localStorage.setItem(feedCacheKey,raw);
+      seenCache=raw;
+    }catch{}
   }
   function retryDelay(res){
     const after=res?.headers.get('Retry-After')?.trim()||'';
     const delay=/^\d+$/.test(after)?Number(after)*1000:/^[a-z]{3},/i.test(after)?Date.parse(after)-Date.now():0;
     return Math.max(0,Math.min(delay||0,3600000));
   }
-  async function loadPublicFeed(force=false){
-    if(!policy||!BLESSING_API||feedLoading)return;
-    const age=Date.now()-refreshedAt;
-    if(!force&&refreshedAt&&age>=0&&age<feedTTL)return;
+  function serverFeedDeadline(){
+    try{feedRetryAt=Math.max(feedRetryAt,boundedUntil(Number(localStorage.getItem(feedLimitKey))))}catch{}
+    return feedRetryAt;
+  }
+  function failFeed(){
+    const now=Date.now();
+    backoffUntil=now+Math.min(60000,5000*2**Math.min(feedFailures++,4));
+    return false;
+  }
+  async function loadPublicFeed(mode=false){
+    if(!policy||!BLESSING_API||feedLoading||navigator.onLine===false)return;
+    const adopted=restoreFeed(),start=Date.now(),age=start-refreshedAt;
+    if(serverFeedDeadline()>start)return;
+    const fresh=mode==='enter'?age<=entryTTL:age<feedTTL;
+    if((adopted||!mode||mode==='enter')&&refreshedAt&&age>=0&&fresh)return;
     feedLoading=true;
-    const revision=feedRevision;
+    const revision=feedRevision,previous=seenCache;
     try{
       const {res,data}=await fetchJsonWithTimeout(BLESSING_API,{cache:'no-store'});
-      if(!res.ok||!Array.isArray(data?.items)||data.error||data.items.some(s=>typeof s!=='string')){
-        feedRetryAt=Date.now()+retryDelay(res);return false;
+      // An explicit deadline also applies to waiting tabs and survives a
+      // simultaneous POST, even when we must discard this response's body.
+      const delay=!res.ok&&retryDelay(res);
+      if(delay){
+        feedRetryAt=Math.max(serverFeedDeadline(),Date.now()+delay);
+        try{localStorage.setItem(feedLimitKey,String(feedRetryAt))}catch{}
       }
-      // An earlier GET can finish after the POST confirming a new wish.
-      if(revision!==feedRevision)return false;
-      sharedBlessings=publicItems(data.items);
-      const stale=res.headers.get('X-Cache')==='STALE';
-      refreshedAt=Date.now()-(stale?feedTTL-12000:0);
-      feedFailures=feedRetryAt=0;
-      storeFeed();return true;
+      // A newer read or acknowledged publication supersedes this request
+      // even when the browser has not yet delivered its storage event.
+      restoreFeed(false,start);
+      if(revision!==feedRevision||previous!==seenCache&&sourceAt>=start)return false;
+      if(!res.ok||!Array.isArray(data?.items)||data.error||data.items.some(s=>typeof s!=='string')){
+        return failFeed();
+      }
+      feedFailures=feedRetryAt=backoffUntil=0;
+      if(res.headers.get('X-Cache')==='STALE'){
+        // A stale edge copy is useful on a cold start only.
+        if(!sharedBlessings.length&&!refreshedAt)setPublicItems(data.items);
+        backoffUntil=Date.now()+12000;
+        return true;
+      }
+      refreshedAt=Date.now();
+      setPublicItems(data.items);
+      storeFeed(start);return true;
     }catch{
-      // Keep the last good feed until the Worker responds again.
-      return false;
+      return revision===feedRevision?failFeed():false;
     }finally{
       feedLoading=false;
     }
@@ -192,26 +238,42 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation,loadPolicy){
     feedWatch++;
     clearTimeout(feedTimer);feedTimer=null;
   }
-  async function refreshWhileVisible(force=false){
-    stopFeed();
-    if(party.hidden||document.hidden||!BLESSING_API)return;
-    if(!policy){ensurePolicy();return}
-    const watch=feedWatch,joined=force===true&&!!visibleRequest;
-    if(!visibleRequest&&feedRetryAt>Date.now()){
-      feedTimer=setTimeout(()=>refreshWhileVisible(true),feedRetryAt-Date.now());return;
+  async function sharedRefresh(mode){
+    if(!navigator.locks?.request)return loadPublicFeed(mode);
+    const before=refreshedAt;
+    let acquired=false;
+    try{
+      return await navigator.locks.request(feedCacheKey,()=>{
+        acquired=true;
+        if(party.hidden||document.hidden)return;
+        // A peer may have refreshed the cache while this tab waited.
+        return loadPublicFeed(refreshedAt>before?false:mode);
+      });
+    }catch(error){
+      if(acquired)throw error;
+      return loadPublicFeed(mode);
     }
-    if(!visibleRequest)visibleRequest=loadPublicFeed(force===true).finally(()=>{visibleRequest=null});
+  }
+  async function refreshWhileVisible(mode=false){
+    stopFeed();
+    if(party.hidden||document.hidden||!BLESSING_API||navigator.onLine===false)return;
+    if(!policy){ensurePolicy();return}
+    const watch=feedWatch,joined=mode===true&&!!visibleRequest;
+    const waitUntil=Math.max(feedRetryAt,mode===true?0:backoffUntil);
+    if(!visibleRequest&&waitUntil>Date.now()){
+      feedTimer=setTimeout(()=>refreshWhileVisible('retry'),waitUntil-Date.now());return;
+    }
+    if(!visibleRequest)visibleRequest=sharedRefresh(mode).finally(()=>{visibleRequest=null});
     const loaded=await visibleRequest;
-    if(watch!==feedWatch||party.hidden||document.hidden)return;
+    if(watch!==feedWatch||party.hidden||document.hidden||navigator.onLine===false)return;
     // A reconnect may coincide with the previous connection's failed GET.
     if(joined&&!loaded)return refreshWhileVisible(true);
-    if(loaded===false){
-      // Keep the old sky visible while a transient failure clears.
-      const delay=Math.min(60000,5000*2**Math.min(feedFailures++,4));
-      feedTimer=setTimeout(()=>refreshWhileVisible(true),Math.max(delay,feedRetryAt-Date.now()));return;
+    const retry=Math.max(feedRetryAt,backoffUntil)-Date.now();
+    if(retry>0){
+      feedTimer=setTimeout(()=>refreshWhileVisible('retry'),retry);return;
     }
     const remaining=refreshedAt+feedTTL-Date.now();
-    feedTimer=setTimeout(refreshWhileVisible,remaining>0?Math.min(remaining,feedTTL):feedTTL);
+    feedTimer=setTimeout(refreshWhileVisible,remaining>0?Math.min(remaining,feedTTL):entryTTL);
   }
   // Generate this only when sending. The rate limit identifies a browser
   // independently of network address, without collecting device attributes.
@@ -530,10 +592,12 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation,loadPolicy){
       myBlessings=publicItems([job.text,...existing]).slice(0,20);
       historyUnsaved=!put(myBlessKey,JSON.stringify(myBlessings));
       if(state!=='deduplicated'){
+        restoreFeed();
         feedRevision++;
         sharedBlessings=publicItems([job.text,...sharedBlessings]);
-        storeFeed();
-      }else syncBlessingPool();
+        storeFeed(Date.now());
+      }
+      syncBlessingPool();
     }
     removeJob(job);applyResult(job,result);
   }
@@ -698,15 +762,15 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation,loadPolicy){
     }
     policy=loaded;
     restoreDelivery();
-    restoreFeed();
+    restoreFeed(true);
     syncBlessingPool();
     if(!blessForm.hidden)updateInput();
     flushPendingBlessings();
-    refreshWhileVisible(true);
+    refreshWhileVisible('enter');
   }
   if(!policy&&moderation)ensurePolicy(moderation);
   restoreDelivery();
-  restoreFeed();
+  restoreFeed(true);
   syncBlessingPool();
 
   const fineMotion=matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)').matches;
@@ -946,7 +1010,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation,loadPolicy){
     stage.hidden=true;
     themeColor.content='#0d1240';
     party.hidden=false;
-    refreshWhileVisible(true);
+    refreshWhileVisible('enter');
     const premiere=premierePending;
     premierePending=false;
     party.scrollTop=0;
@@ -1743,16 +1807,20 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation,loadPolicy){
     else if(!e.shiftKey && document.activeElement===z){e.preventDefault();a.focus()}
   });
   document.addEventListener('visibilitychange',()=>{
-    refreshWhileVisible();
+    refreshWhileVisible('enter');
     if(!document.hidden){syncDelivery();flushPendingBlessings()}
     else clearTimeout(countdownTimer);
   });
   window.addEventListener('pageshow',e=>{
-    if(e.persisted){syncDelivery();flushPendingBlessings();refreshWhileVisible()}
+    if(e.persisted){syncDelivery();flushPendingBlessings();refreshWhileVisible('enter')}
   });
   window.addEventListener('online',()=>{resumePending();refreshWhileVisible(true)});
-  window.addEventListener('offline',updateDelivery);
+  window.addEventListener('offline',()=>{stopFeed();updateDelivery()});
   window.addEventListener('storage',event=>{
+    if(event.key===feedCacheKey){
+      if(restoreFeed()&&!visibleRequest&&!party.hidden&&!document.hidden)refreshWhileVisible();
+      return;
+    }
     if(event.key===collectionKey&&!rolling&&party.hidden&&sheet.hidden&&restoreCollection())update();
     if(event.key===null||[myBlessKey,oldPersonalKey,clearKey,limitKey,pendingBlessKey].includes(event.key)||
       [jobPrefix,resultPrefix,waitPrefix].some(prefix=>event.key?.startsWith(prefix))){

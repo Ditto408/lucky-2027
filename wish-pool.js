@@ -6,6 +6,41 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
   let queue = [], encores = [], fresh = new Set();
   let untilFresh = 0, untilEncore = 8;
   const recent = [];
+  const roundKey = 'lucky-sheep-2027.public-round.v1';
+  const lit = new Set(), flying = new Map();
+  let publicMarks = new Map(), restart = false;
+  // Store short numeric markers only for public captions that actually lit up.
+  // A disabled or full session store must not prevent the in-memory rotation.
+  try {
+    const saved = JSON.parse(globalThis.sessionStorage.getItem(roundKey));
+    if (Array.isArray(saved) && saved.length <= 100 && saved.every(Number.isSafeInteger)) {
+      for (const value of saved) lit.add(value);
+    }
+  } catch {}
+
+  function marker(key) {
+    let value = 2166136261;
+    for (let i = 0; i < key.length; i++) value = Math.imul(value ^ key.charCodeAt(i), 16777619);
+    return key.length * 4294967296 + (value >>> 0);
+  }
+
+  function light(text) {
+    const key = keyOf(text);
+    if (flying.get(key) && untilEncore) untilEncore--;
+    if (!flying.delete(key) || !publicMarks.has(key)) return;
+    if (restart) { lit.clear(); restart = false; }
+    lit.add(publicMarks.get(key));
+    if (lit.size > 100) lit.delete(lit.values().next().value);
+    try { globalThis.sessionStorage.setItem(roundKey, JSON.stringify([...lit])); } catch {}
+  }
+
+  function release(text) {
+    const key = keyOf(text);
+    if (!flying.delete(key)) return;
+    const index = recent.lastIndexOf(key);
+    if (index !== -1) recent.splice(index, 1);
+    if (publicMarks.has(key) && !queue.includes(key)) queue.unshift(key);
+  }
 
   function shuffle(keys) {
     const list = [...keys];
@@ -30,25 +65,53 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
     return result;
   }
 
-  function set(list = [], mine = []) {
+  function set(list = [], mine = [], publicCount = list.length) {
     // Everyone gets the same public rotation, including the sender after reload.
     const updated = unique(list);
     personal = unique(mine, updated);
     encores = encores.filter(key => personal.has(key));
     const keys = [...updated.keys()];
+    const hadPublic = publicMarks.size > 0;
+    publicMarks = new Map();
+    for (const key of unique(list.slice(0, publicCount)).keys()) publicMarks.set(key, marker(key));
     queue = queue.filter(key => updated.has(key));
     // A local burst can play before its POST is acknowledged. Count it as
     // already shown this round, even if the old queue just ran out.
     const added = keys.filter(key => !publicWishes.has(key) && !recent.includes(key));
-    if (!recent.length) {
-      // A cached list may have arrived before the first live response.
-      queue = newestFirst(keys);
-      // The opening pair has priority already. Pace later batches from
-      // the first draw, even when a new batch comes before every draw.
-      fresh = new Set(queue.slice(0, 1));
+    if (!recent.length || (!hadPublic && publicMarks.size)) {
+      // Reconcile against the live list even if a cached list or a few
+      // built-in placeholders arrived first. Never restore text from storage.
+      const seen = key => lit.has(publicMarks.get(key));
+      const unread = keys.filter(key => !seen(key) && !recent.includes(key));
+      const count = keys.filter(seen).length;
+      restart = !!count && count === publicMarks.size;
+      if (restart) {
+        queue = shuffle(keys);
+        const last = [...lit].pop();
+        if (queue.length > 1 && publicMarks.get(queue[0]) === last) queue.push(queue.shift());
+        fresh.clear();
+      } else if (count) {
+        // Pace arrivals even when someone refreshes after each caption.
+        const head = keys.slice(0, 2).filter(key => unread.includes(key));
+        fresh = new Set(head);
+        untilFresh = count === 1 ? 0 : (3 - count % 3) % 3;
+        const backlog = unread.filter(key => !fresh.has(key));
+        // With constant arrivals, keep one slot for the oldest unread public
+        // caption before shuffling the rest, even on very short visits.
+        const oldest = head.length && untilFresh && backlog.filter(key => publicMarks.has(key)).pop();
+        queue = [...shuffle(head), ...shuffle(backlog)];
+        if (oldest) queue.unshift(...queue.splice(queue.indexOf(oldest), 1));
+      } else {
+        queue = newestFirst(unread);
+        fresh = new Set(queue.slice(0, 1));
+        untilFresh = 0;
+      }
     } else if (added.length) {
       // A refresh exactly between rounds must refill the old rotation too.
-      if (!queue.length) queue = shuffle(keys.filter(key => publicWishes.has(key) || recent.includes(key)));
+      if (!queue.length && !flying.size) {
+        restart = true;
+        queue = shuffle(keys.filter(key => publicWishes.has(key) || recent.includes(key)));
+      }
       // Only the newest batch gets priority. Unplayed older arrivals keep
       // their place even when the feed changes faster than the fireworks.
       fresh = new Set(queue.length ? added : []);
@@ -80,7 +143,7 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
     return source.get(key);
   }
 
-  function next(automatic = false, visible = []) {
+  function next(automatic = false, visible = [], reserve = false) {
     const blocked = new Set(visible.map(keyOf));
     if (automatic && personal.size && !untilEncore && random() < .05) {
       if (!encores.length) encores = shuffle(personal.keys());
@@ -90,9 +153,17 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
         return text;
       }
     }
-    if (!queue.length) queue = shuffle(publicWishes.keys());
+    if (!queue.length) {
+      if (flying.size) return '';
+      restart = true;
+      queue = shuffle(publicWishes.keys());
+    }
     const text = take(queue, publicWishes, blocked);
-    if (text && automatic && untilEncore) untilEncore--;
+    if (text) {
+      const key = keyOf(text);
+      if (reserve && publicMarks.has(key)) flying.set(key, automatic);
+      else if (automatic && untilEncore) untilEncore--;
+    }
     return text;
   }
 
@@ -106,5 +177,5 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
     fresh.delete(key);
   }
 
-  return { set, next, featured };
+  return { set, next, featured, light, release };
 };

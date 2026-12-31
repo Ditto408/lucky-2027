@@ -763,3 +763,151 @@ test('a backup coming online does not cancel the active sender’s ordinary dela
   assert.equal(b.calls.length,1);
   assert.equal(JSON.parse(b.calls[0].init.body).submissionId,job.id);
 });
+
+const feedReply=(wish='星光满天',cache='MISS')=>Response.json({items:[wish]},{headers:{'X-Cache':cache}});
+test('an overlapping publication preserves the feed Retry-After for other tabs too',async()=>{
+  let release;
+  const storage=new Map(),a=harness([()=>new Promise(r=>release=r),ok,()=>feedReply()],[],{storage});
+  const read=a.ctx.refreshWhileVisible('enter');
+  a.ctx.enqueueWish('送你漫天星辰');await a.flush();
+  release(busy(503,'23'));await read;
+  assert.equal(a.ctx.sharedBlessings[0],'送你漫天星辰');
+  const peer=harness([()=>feedReply()],[],{storage});
+  await peer.ctx.refreshWhileVisible(true);await peer.advance(22999);
+  assert.equal(peer.calls.length,0);
+  await a.advance(22999);assert.equal(a.calls.length,2);
+  await a.advance(1);assert.equal(a.calls.length,3);
+});
+test('sky re-entry reuses a recent feed but checks again after five seconds',async()=>{
+  const a=harness([()=>feedReply(),()=>feedReply('刚来的祝福')],[]);
+  await a.ctx.refreshWhileVisible('enter');
+  a.ctx.party.hidden=true;a.ctx.stopFeed();await a.advance(5000);
+  a.ctx.party.hidden=false;await a.ctx.refreshWhileVisible('enter');
+  assert.equal(a.calls.length,1);assert.deepEqual(a.waits(),[10000]);
+  a.ctx.party.hidden=true;a.ctx.stopFeed();await a.advance(1);
+  a.ctx.party.hidden=false;await a.ctx.refreshWhileVisible('enter');
+  assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'刚来的祝福');
+  assert.deepEqual(a.waits(),[15000]);
+});
+test('returning to the sky does not reset the public feed failure deadline',async()=>{
+  const a=harness([()=>busy(),()=>busy(),()=>feedReply()],[]);
+  await a.ctx.refreshWhileVisible('enter');
+  for(let i=0;i<4;i++){
+    a.ctx.document.hidden=true;await a.ctx.refreshWhileVisible();await a.advance(1000);
+    a.ctx.document.hidden=false;await a.ctx.refreshWhileVisible('enter');
+  }
+  assert.equal(a.calls.length,1);await a.advance(1000);assert.equal(a.calls.length,2);
+  a.ctx.party.hidden=true;a.ctx.stopFeed();await a.advance(7000);
+  a.ctx.party.hidden=false;await a.ctx.refreshWhileVisible('enter');
+  await a.advance(2999);assert.equal(a.calls.length,2);await a.advance(1);
+  assert.deepEqual(a.calls.map(c=>c.at-now0),[0,5000,15000]);
+  assert.equal(a.ctx.sharedBlessings[0],'星光满天');
+});
+test('offline public reads pause until reconnect, including previously scheduled polls',async()=>{
+  const a=harness([()=>feedReply(),()=>feedReply('重连平安')],[],{offline:true});
+  await a.ctx.refreshWhileVisible('enter');await a.advance(120000);
+  assert.equal(a.calls.length,0);
+  a.ctx.navigator.onLine=true;await a.ctx.refreshWhileVisible(true);
+  assert.equal(a.calls.length,1);
+  a.ctx.navigator.onLine=false;await a.advance(120000);
+  assert.equal(a.calls.length,1);
+  a.ctx.navigator.onLine=true;await a.ctx.refreshWhileVisible(true);
+  assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'重连平安');
+});
+test('reconnect can bypass ordinary feed backoff but re-entry respects a server deadline',async()=>{
+  const a=harness([()=>busy(),()=>busy(503,'18'),()=>feedReply()],[]);
+  await a.ctx.refreshWhileVisible('enter');await a.advance(1000);
+  await a.ctx.refreshWhileVisible(true);assert.equal(a.calls.length,2);
+  await a.advance(6000);await a.ctx.refreshWhileVisible('enter');
+  await a.advance(11999);assert.equal(a.calls.length,2);
+  await a.advance(1);assert.equal(a.calls.length,3);
+});
+
+// No storage events here: each queued reader has to re-check the snapshot
+// after acquiring the lock, even if no notification has reached it yet.
+test('three visible windows share one public read per interval through Web Locks',async()=>{
+  const storage=new Map(),tails=new Map();
+  const locks={request(name,...args){
+    const next=Promise.resolve(tails.get(name)).then(()=>args.at(-1)({name,mode:'exclusive'}));
+    tails.set(name,next);return next;
+  }};
+  const pages=Array.from({length:3},()=>{
+    const a=harness(Array(5).fill(()=>feedReply()),[],{storage});
+    a.ctx.navigator.locks=locks;return a;
+  });
+  await Promise.all(pages.map(p=>p.ctx.refreshWhileVisible('enter')));
+  assert.equal(pages.flatMap(p=>p.calls).length,1);
+  for(const p of pages)assert.equal(p.ctx.sharedBlessings[0],'星光满天');
+  for(let i=1;i<=3;i++)await Promise.all(pages.map(p=>p.advance(15000)));
+  assert.deepEqual(pages.flatMap(p=>p.calls.map(c=>c.at-now0)).sort((a,b)=>a-b),[0,15000,30000,45000]);
+});
+test('denied locks and unavailable storage still allow a visible window to refresh',async()=>{
+  const a=harness([()=>feedReply(),()=>feedReply('繁花似锦')],[],{blocked:true});
+  a.ctx.navigator.locks={request:async()=>{throw Error('denied')}};
+  await a.ctx.refreshWhileVisible('enter');await a.advance(15000);
+  assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'繁花似锦');
+});
+test('a slow unlocked GET cannot overwrite a newer snapshot from a second window',async()=>{
+  const storage=new Map();let release;
+  const a=harness([()=>new Promise(r=>release=r)],[],{storage});
+  const b=harness([()=>feedReply('新来的祝福')],[],{storage});
+  const running=a.ctx.refreshWhileVisible('enter');await tick();
+  await b.advance(1000);await b.ctx.refreshWhileVisible('enter');
+  const newer=storage.get(feedKey);
+  await a.advance(2000);release(feedReply('旧的祝福'));await running;
+  assert.equal(storage.get(feedKey),newer);
+  assert.equal(a.ctx.sharedBlessings[0],'新来的祝福');
+});
+test('a public cache storage event updates the other sky without writing back or fetching',async()=>{
+  const storage=new Map(),a=harness([()=>feedReply()],[],{storage}),b=harness([],[],{storage});
+  const notify=watchDelivery(b);let shown,writes=0;
+  b.ctx.sky.setBlessings=items=>{shown=items[0]};
+  const write=b.ctx.localStorage.setItem;
+  b.ctx.localStorage.setItem=(key,value)=>{if(key===feedKey)writes++;write(key,value)};
+  await a.ctx.refreshWhileVisible('enter');notify(feedKey);await tick();
+  assert.equal(shown,'星光满天');assert.equal(b.ctx.sharedBlessings[0],shown);
+  assert.equal(writes,0);assert.equal(b.calls.length,0);
+});
+test('STALE cannot displace a known fresh public reply while the next poll recovers',async()=>{
+  const a=harness([()=>feedReply(),()=>feedReply('过期的天空','STALE'),()=>feedReply('新年安康')],[]);
+  await a.ctx.refreshWhileVisible();await a.advance(15000);
+  assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'星光满天');
+  assert.deepEqual(JSON.parse(a.storage.get(feedKey)).items,['星光满天']);
+  await a.advance(15000);assert.equal(a.ctx.sharedBlessings[0],'新年安康');
+});
+test('overlapping visibility and restored-page events coalesce, and offline stops polling',async()=>{
+  const a=harness(Array(3).fill(()=>feedReply()),[]),events={};
+  a.ctx.document.addEventListener=(name,fn)=>events[name]=fn;
+  a.ctx.window={addEventListener:(name,fn)=>events[name]=fn};
+  vm.runInContext(app.slice(app.indexOf("  document.addEventListener('visibilitychange',"),
+    app.indexOf("  window.addEventListener('storage',")),a.ctx);
+  await a.ctx.refreshWhileVisible('enter');
+  a.ctx.document.hidden=true;events.visibilitychange();await a.advance(7000);
+  a.ctx.document.hidden=false;events.visibilitychange();events.pageshow({persisted:true});await tick();
+  assert.deepEqual(a.calls.map(c=>c.at-now0),[0,7000]);assert.deepEqual(a.waits(),[15000]);
+  a.ctx.navigator.onLine=false;events.offline();assert.deepEqual(a.waits(),[]);await a.advance(60000);
+  a.ctx.navigator.onLine=true;events.online();await tick();
+  assert.deepEqual(a.calls.map(c=>c.at-now0),[0,7000,67000]);
+});
+test('an older cache notification does not suppress a newer unlocked GET still in flight',async()=>{
+  const storage=new Map();let first,second;
+  const a=harness([()=>new Promise(r=>first=r)],[],{storage});
+  const b=harness([()=>new Promise(r=>second=r)],[],{storage}),notify=watchDelivery(b);
+  const earlier=a.ctx.refreshWhileVisible('enter');
+  await Promise.all([a.advance(1000),b.advance(1000)]);
+  const later=b.ctx.refreshWhileVisible('enter');
+  await Promise.all([a.advance(1000),b.advance(1000)]);
+  first(feedReply('先前的心愿'));await earlier;notify(feedKey);await tick();
+  second(feedReply('后来居上'));await later;
+  assert.equal(b.ctx.sharedBlessings[0],'后来居上');
+  assert.deepEqual(JSON.parse(storage.get(feedKey)).items,['后来居上']);
+});
+test('a peer publication keeps the latest feed and does not extend the GET deadline',async()=>{
+  const storage=new Map(),a=harness([()=>feedReply()],[],{storage}),b=harness([ok],[],{storage});
+  const notify=watchDelivery(a);
+  await a.ctx.refreshWhileVisible('enter');await Promise.all([a.advance(2000),b.advance(2000)]);
+  // The sender missed the first storage event and has no local copy of that GET.
+  b.ctx.enqueueWish('新年安康');await b.flush();notify(feedKey);await tick();
+  assert.deepEqual([...a.ctx.sharedBlessings],['新年安康','星光满天']);
+  assert.equal(a.calls.length,1);assert.deepEqual(a.waits(),[13000]);
+});

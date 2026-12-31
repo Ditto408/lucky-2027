@@ -331,8 +331,8 @@
     function getNight(){
       return night||(night=Promise.all([
         window.festivalActs||optional('./festival.js?v=80','festivalActs'),
-        window.createWishPool||optional('./wish-pool.js?v=72','createWishPool'),
-        window.fireworkSky||optional('./sky.js?v=80','fireworkSky')
+        window.createWishPool||optional('./wish-pool.js?v=73','createWishPool'),
+        window.fireworkSky||optional('./sky.js?v=81','fireworkSky')
       ]).catch(err=>{night=null;throw err}));
     }
     const loadPolicy=()=>optional('./worker/moderation.js?v=70','blessingPolicy').catch(()=>null);
@@ -341,7 +341,7 @@
       picture(new Image()),picture(document.querySelector('.toy')),picture(document.querySelector('.logo')),
       resource('./style.css?v=80','link',el=>!!el.sheet),
       script('./capsules.js?v=68','toyEngine'),
-      script('./app.js?v=87','startLuckyGame')
+      script('./app.js?v=88','startLuckyGame')
     ]).then(([sprites])=>{
       document.documentElement.style.setProperty('--cats','url("'+sprites.src+'")');
       document.documentElement.classList.add('ready');

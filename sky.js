@@ -292,13 +292,14 @@ function fireworkSky(canvas,field,sound,onTouchTap){
     observer.observe(canvas);observer.observe(field);
   }
 
-  function setBlessings(list,mine=[]){
+  function setBlessings(list,mine=[],publicCount=list.length){
     const valid=s=>typeof s==='string'&&s&&(globalThis.blessingPolicy?.fits(s)??true);
     const publicList=list.filter(valid);
-    wishPool.set(publicList.length?publicList:['好运满满','天天有惊喜','新的一年，一路生花'],mine.filter(valid));
+    const count=list.slice(0,publicCount).filter(valid).length;
+    wishPool.set(publicList.length?publicList:['好运满满','天天有惊喜','新的一年，一路生花'],mine.filter(valid),count);
   }
   function nextText(automatic=false){
-    return wishPool.next(automatic,wishes.map(item=>item.text));
+    return wishPool.next(automatic,wishes.map(item=>item.text),true);
   }
   // Measure the shaped text once, so narrow letters and joined emoji don't
   // cost the same space as a whole row of Chinese characters. The estimate
@@ -391,6 +392,7 @@ function fireworkSky(canvas,field,sound,onTouchTap){
   function removeWish(item){
     if(item.fromSheep)stage?.land();
     if(item.personal)field.setAttribute('aria-label','在夜空中放烟花');
+    if(!item.featured)wishPool.release(item.text);
     item.node.remove();
     wishes.splice(wishes.indexOf(item),1);
   }
@@ -449,6 +451,7 @@ function fireworkSky(canvas,field,sound,onTouchTap){
   }
   function lightWish(item,age=0){
     item.born=time-age;
+    if(!item.featured&&!item.node.hidden)wishPool.light(item.text);
     burst(item.x,item.y,item.radius,item.id,age,true);
     field.setAttribute('aria-label',item.text+'，点击放烟花');
     if(item.featured)celebrate(item);
