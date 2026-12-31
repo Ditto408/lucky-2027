@@ -57,12 +57,33 @@ test('new arrivals before every draw do not restart or starve the original batch
   assert.ok(base.every(text => shown.includes(text)));
 });
 
-test('canonical keys merge whitespace, punctuation and width but preserve distinct emoji', () => {
+test('canonical keys prefer the public text over local variants and preserve distinct emoji', () => {
   const pool = createWishPool(seeded());
   pool.set(['Ａ 好！', 'a好', 'A好。', '🐑', '🐏', '我 的！', '我的'], ['我的']);
-  assert.deepEqual(new Set(take(pool, 3)), new Set(['Ａ 好！', '🐑', '🐏']));
-  assert.equal(pool.next(false, ['A好', '🐑️', '🐏']), '');
-  assert.equal(pool.next(false, ['Ａ 好', '🐑']), '🐏');
+  assert.deepEqual(new Set(take(pool, 4)), new Set(['Ａ 好！', '🐑', '🐏', '我 的！']));
+  assert.equal(pool.next(false, ['A好', '🐑️', '🐏', '我的']), '');
+  assert.equal(pool.next(false, ['Ａ 好', '🐑', '我的']), '🐏');
+});
+
+test('a post acknowledged just after its own fireworks cannot echo at the end of a round', () => {
+  const pool = createWishPool(() => 0), others = wishes(12);
+  pool.set(others);
+  take(pool, others.length);
+  pool.featured('一路生花');
+  pool.set(['一路生花', ...others], ['一路生花']);
+  const round = take(pool, others.length + 1, true);
+  assert.notEqual(round[0], '一路生花');
+  assert.deepEqual(new Set(round), new Set([...others, '一路生花']));
+});
+
+test('only older wishes outside the public feed are eligible for personal encores', () => {
+  const pool = createWishPool(() => 0), list = wishes(12);
+  pool.set(list, ['本机旧祝福', '好事1']);
+  const round = take(pool, 13, true);
+  assert.equal(round[8], '本机旧祝福');
+  assert.deepEqual(new Set(round), new Set([...list, '本机旧祝福']));
+  pool.set(['本机旧祝福', ...list], ['本机旧祝福', '好事1']);
+  assert.deepEqual(new Set(take(pool, 13)), new Set([...list, '本机旧祝福']));
 });
 
 test('unchanged keys keep rotation, change spelling and drop removed wishes', () => {

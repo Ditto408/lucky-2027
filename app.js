@@ -23,13 +23,10 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     '财运滚滚来，开心每一天','睡个好觉，醒来就有好消息','吉羊送福，平安喜乐','所愿皆成，前程似锦',
     '好运常伴，健康无忧','2027 稳稳幸福，天天开心'
   ];
-  // Draws belong to this visit only. Retire both old saves without touching wishes.
+  const collectionKey='lucky-sheep-2027.collection.v2';
+  let collectionSnapshot;
   const found=new Set();
   let bag=[], unlockedParty=false,premierePending=false;
-  try{
-    localStorage.removeItem('lucky-sheep-2027.collection.v1');
-    localStorage.removeItem('lucky-cat-2027.collection.v1');
-  }catch{}
   const myBlessKey='lucky-sheep-2027.my-blessings.v2';
   const oldPersonalKey='lucky-sheep-2027.my-blessings.v1';
   const pendingBlessKey='lucky-sheep-2027.pending-blessings.v1';
@@ -80,8 +77,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     syncBlessingPool();
   }
   const nightClouds=new Image();
-  // History stores only which screen is open. A fresh document never
-  // inherits a collection or an unlocked screen from a previous visit.
+  // Restore the collection separately. Open panels belong to this visit only.
   const visit=performance.timeOrigin||Date.now();
 
   spriteImg.decode?.().catch(()=>{});
@@ -137,9 +133,9 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     // Collapse the earlier two-part fortune in local and public feeds.
     // Keep the original submissions and unrelated messages intact.
     const shortFortune=s=>/^愿你今年数钱数到手酸[，,\s]*花钱不用再?做阅读理解[呀啦啊！!。.\s]*$/.test(s)?cards[0][3]:s;
-    // A successful post also comes back in the public feed. Count it only once.
+    // Keep the public feed intact. The pool deduplicates local history against it.
     const mine=new Set(myBlessings.map(s=>shortFortune(s.trim())));
-    const shared=[...new Set(sharedBlessings.map(s=>shortFortune(s.trim())))].filter(s=>!mine.has(s));
+    const shared=[...new Set(sharedBlessings.map(s=>shortFortune(s.trim())))];
     if(shared.length<6)shared.push(...defaultBlessings.filter(s=>!mine.has(s)));
     sky?.setBlessings(shared,[...mine]);
   }
@@ -681,7 +677,30 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     clearTimeout(timer);$('status').textContent=text;
     timer=setTimeout(()=>{$('status').textContent=''},2400);
   }
+  function restoreCollection(){
+    const raw=stored(collectionKey);
+    if(!raw||raw===collectionSnapshot)return false;
+    let saved;
+    try{saved=JSON.parse(raw)}catch{return false}
+    const ids=saved?.ids;
+    if(!Array.isArray(ids)||ids.length>cards.length||new Set(ids).size!==ids.length||
+       !ids.every(id=>Number.isInteger(id)&&id>=0&&id<cards.length))return false;
+    collectionSnapshot=raw;
+    found.clear();bag=[];
+    for(const id of ids)found.add(id);
+    last=found.has(saved.last)?saved.last:ids[ids.length-1];
+    unlockedParty=found.size===cards.length||saved.unlocked===true;
+    premierePending=found.size===cards.length&&saved.premiere===true;
+    return true;
+  }
+  function saveCollection(){
+    // Resetting an album starts a new round but never relocks the fireworks.
+    if(!found.size&&parsed(collectionKey)?.unlocked===true)unlockedParty=true;
+    const raw=JSON.stringify({ids:[...found],last,unlocked:unlockedParty,premiere:premierePending});
+    if(put(collectionKey,raw))collectionSnapshot=raw;
+  }
   function draw(){
+    restoreCollection();
     if(!bag.length) {
       bag=[0,1,2,3,4];
       for(let i=bag.length-1;i>0;i--){
@@ -758,7 +777,8 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
       resetBtn.textContent=found.size===6?'再来一轮':'重置本轮';
     }
   }
-  function update(){
+  function update(persist=false){
+    if(persist)saveCollection();
     const n=found.size;
     if(n>=5||unlockedParty){
       const src=matchMedia('(max-aspect-ratio:1/1)').matches?'assets/night-tall.webp':'assets/night-wide.webp';
@@ -866,6 +886,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     premierePending=false;
     party.scrollTop=0;
     playSky(premiere);
+    if(premiere&&stored(collectionKey)===collectionSnapshot)saveCollection();
     $('party-again')?.focus({preventScroll:true});
   }
   $('party-replay').onclick=()=>{
@@ -1389,11 +1410,13 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     sound?.prepareNight();
     getNight().catch(()=>{});
     engine.spin(id,()=>{$('cta').textContent='出货啦';haptic([12,30,20])},()=>{
+      // Another tab may have completed a draw while the capsule was moving.
+      restoreCollection();
       const complete=found.size===5&&!found.has(id);
       found.add(id);last=id;
       if(complete)premierePending=true;
       if(found.size===6)unlockedParty=true;
-      update();
+      update(true);
       finishSpin();
       prize(id,true,complete,origin);
     });
@@ -1410,7 +1433,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     sky?.stopSky();
     premierePending=false;
     found.clear();bag=[];last=undefined;currentId=null;
-    update();
+    update(true);
   }
   resetBtn.onclick=()=>{
     if(!resetArmed){
@@ -1657,6 +1680,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
   window.addEventListener('online',()=>{resumePending();refreshWhileVisible(true)});
   window.addEventListener('offline',updateDelivery);
   window.addEventListener('storage',event=>{
+    if(event.key===collectionKey&&!rolling&&party.hidden&&sheet.hidden&&restoreCollection())update();
     if(event.key===null||[myBlessKey,oldPersonalKey,clearKey,limitKey,pendingBlessKey].includes(event.key)||
       [jobPrefix,resultPrefix,waitPrefix].some(prefix=>event.key?.startsWith(prefix)))syncDelivery();
   });
@@ -1692,6 +1716,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     // in history. Only rebuild an in-page preview, never start a download.
     if(touchSave&&state.layer==='poster'&&!result.hidden&&posterModal.hidden)saveCardImage();
   });
+  restoreCollection();
   update();
   flushPendingBlessings();
 }

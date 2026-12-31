@@ -335,7 +335,7 @@ test('the first collection can only hurry draws two through five and always open
     machine: Object.assign(env.machine, control()), button: control(), engine: env.engine,
     stage: { classList: makeClassList() }, party: { hidden: true }, sheet: { hidden: true },
     rolling: false, sound: null, found: new Set(), collection: {}, lineup: {}, skyLink: {},
-    $: () => cta, draw: () => drawn++, update() {}, getNight: async () => {}, haptic() {},
+    $: () => cta, draw: () => drawn++, restoreCollection() {}, update() {}, getNight: async () => {}, haptic() {},
     prize(id, fresh, complete) { cards.push({ id, fresh, complete }); game.sheet.hidden = false; }
   };
   vm.runInNewContext(app.slice(app.indexOf('  function finishSpin()'), app.indexOf('  collection.onclick=')), game);
@@ -360,4 +360,68 @@ test('the first collection can only hurry draws two through five and always open
   }
   assert.equal(game.unlockedParty, true);
   assert.equal(game.premierePending, true);
+});
+
+function reopen(storage) {
+  const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
+  const game = {
+    localStorage: storage, storageIssue: false, cards: Array(6), found: new Set(), bag: [],
+    unlockedParty: false, premierePending: false, last: undefined
+  };
+  const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+  vm.runInNewContext([
+    section('  const collectionKey=', '  const found='),
+    section('  function stored(', '  function readList('),
+    section('  function restoreCollection()', '  // Source squares'),
+    'restoreCollection();'
+  ].join('\n'), game);
+  return game;
+}
+
+test('reload continues a partial album without repeats and keeps the unlock across new rounds', () => {
+  const data = new Map();
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const olderTab = reopen(storage);
+  for (let n = 0; n < 6; n++) {
+    const page = reopen(storage);
+    assert.equal(page.found.size, n);
+    assert.equal(page.unlockedParty, false);
+    const id = page.draw();
+    assert.ok(!page.found.has(id));
+    page.found.add(id);
+    page.last = id;
+    page.premierePending = page.unlockedParty = n === 5;
+    page.saveCollection();
+  }
+  const complete = reopen(storage);
+  assert.equal(complete.found.size, 6);
+  assert.ok(complete.unlockedParty && complete.premierePending);
+  olderTab.draw();
+  assert.equal(olderTab.found.size, 6);
+  assert.equal(olderTab.unlockedParty, true);
+  complete.premierePending = false;
+  complete.saveCollection();
+  assert.equal(reopen(storage).premierePending, false);
+  complete.found.clear();
+  complete.saveCollection();
+  const next = reopen(storage);
+  assert.equal(next.found.size, 0);
+  assert.equal(next.unlockedParty, true);
+  assert.equal(next.premierePending, false);
+  olderTab.draw();
+  assert.equal(olderTab.found.size, 0);
+  assert.equal(olderTab.unlockedParty, true);
+});
+
+test('unavailable storage and malformed albums do not break draws or unlock fireworks', () => {
+  for (const saved of ['{', 'null', '{"ids":[1,1]}', '{"ids":[0,1,2,3,4,6]}', '{"ids":[false]}']) {
+    const page = reopen({ getItem: () => saved });
+    assert.equal(page.found.size, 0);
+    assert.equal(page.unlockedParty, false);
+  }
+  const blocked = () => { throw Error('storage blocked'); };
+  const page = reopen({ getItem: blocked, setItem: blocked });
+  page.found.add(page.draw());
+  page.saveCollection();
+  assert.equal(page.found.size, 1);
 });

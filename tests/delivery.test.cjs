@@ -238,6 +238,30 @@ test('a confirmed queued wish survives reload before the first feed refresh',asy
   const next=harness([new Response('busy',{status:503})],[],{storage:x.storage});await next.load();
   assert.equal(next.ctx.sharedBlessings[0],'新年好');assert.equal(next.calls.length,1);
 });
+test('after reload the sender and a visitor draw each public wish once per round',async()=>{
+  const mine=['春暖花开，秋来丰收','愿前方的路，处处有星光'];
+  const others=Array.from({length:27},(_,i)=>'新年好事第'+(i+1)+'件');
+  const sent=harness([Response.json({items:others}),ok,ok],mine);
+  await sent.load();await sent.flush();await sent.advance(6250);
+  const items=[mine[1],mine[0],...others];
+  const visitor=new Map([[feedKey,sent.storage.get(feedKey)]]);
+  const rounds=[];
+  for(const storage of [sent.storage,visitor]){
+    const page=harness([Response.json({items})],[],{storage});
+    assert.deepEqual([...page.ctx.myBlessings],storage===sent.storage?items.slice(0,2):[]);
+    vm.runInContext(read('wish-pool.js'),page.ctx);
+    const pool=page.ctx.createWishPool(()=>.5);
+    page.ctx.sky.setBlessings=pool.set;
+    page.ctx.syncBlessingPool();
+    const draw=automatic=>items.map(()=>pool.next(automatic));
+    const cached=draw(true);
+    assert.equal(await page.load(true),true);
+    const refreshed=draw(false);
+    for(const round of [cached,refreshed])assert.deepEqual(new Set(round),new Set(items));
+    rounds.push([cached,refreshed]);
+  }
+  assert.deepEqual(rounds[0],rounds[1]);
+});
 test('client identifier is stable per browser, separate between browsers and sent only on POST',async()=>{
   const storage=new Map([[clientKey,'bad id']]);
   const a=harness([ok],undefined,{storage}),b=harness([ok],['另一个窗口'],{storage});

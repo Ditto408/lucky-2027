@@ -331,7 +331,7 @@
     function getNight(){
       return night||(night=Promise.all([
         window.festivalActs||optional('./festival.js?v=80','festivalActs'),
-        window.createWishPool||optional('./wish-pool.js?v=70','createWishPool'),
+        window.createWishPool||optional('./wish-pool.js?v=71','createWishPool'),
         window.fireworkSky||optional('./sky.js?v=80','fireworkSky')
       ]).catch(err=>{night=null;throw err}));
     }
@@ -340,7 +340,7 @@
       picture(new Image()),picture(document.querySelector('.toy')),picture(document.querySelector('.logo')),
       resource('./style.css?v=80','link',el=>!!el.sheet),
       script('./capsules.js?v=68','toyEngine'),
-      script('./app.js?v=84','startLuckyGame')
+      script('./app.js?v=86','startLuckyGame')
     ]).then(([sprites])=>{
       document.documentElement.style.setProperty('--cats','url("'+sprites.src+'")');
       document.documentElement.classList.add('ready');

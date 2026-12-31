@@ -27,11 +27,14 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
   }
 
   function set(list = [], mine = []) {
-    personal = unique(mine);
+    // Everyone gets the same public rotation, including the sender after reload.
+    const updated = unique(list);
+    personal = unique(mine, updated);
     encores = encores.filter(key => personal.has(key));
-    const updated = unique(list, personal);
     queue = queue.filter(key => updated.has(key));
-    const added = [...updated.keys()].filter(key => !publicWishes.has(key));
+    // A local burst can play before its POST is acknowledged. Count it as
+    // already shown this round, even if the old queue just ran out.
+    const added = [...updated.keys()].filter(key => !publicWishes.has(key) && !recent.includes(key));
     if (added.length) {
       // Only the newest batch gets priority. Unplayed older arrivals keep
       // their place even when the feed changes faster than the fireworks.
