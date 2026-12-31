@@ -33,6 +33,28 @@ test('50 messages each appear once a round, including after feed refreshes', () 
   assert.equal(orders.size, 100);
 });
 
+test('a first visit shows the latest two public wishes early without repeating them', () => {
+  for (const random of [() => 0, () => .9999, seeded()]) {
+    const list = wishes(29);
+    for (const cached of [[], list.slice(2), list.slice(1)]) {
+      const pool = createWishPool(random);
+      pool.set(cached);
+      pool.set(list);
+      const drawn = take(pool, list.length, true);
+      assert.deepEqual(new Set(drawn.slice(0, 2)), new Set(list.slice(0, 2)));
+      assert.deepEqual(new Set(drawn), new Set(list));
+    }
+  }
+});
+
+test('a real feed replacing visible placeholders starts with the latest two', () => {
+  const pool = createWishPool(() => 0), list = wishes(29);
+  pool.set(['旧占位甲', '旧占位乙']);
+  pool.next();
+  pool.set(list);
+  assert.deepEqual(new Set(take(pool, 2)), new Set(list.slice(0, 2)));
+});
+
 test('a new batch gets an early slot without starving older wishes', () => {
   const pool = createWishPool(seeded()), base = wishes(24);
   pool.set(base);
@@ -41,20 +63,26 @@ test('a new batch gets an early slot without starving older wishes', () => {
   pool.set([...fresh, ...base]);
   const next = take(pool, 10);
   assert.deepEqual(next.map(s => fresh.includes(s)), [true,false,false,true,false,false,true,false,false,true]);
+  assert.deepEqual(new Set([next[0], next[3]]), new Set(fresh.slice(0, 2)));
   assert.deepEqual(new Set([...shown, ...next, ...take(pool, 14)]), new Set([...base, ...fresh]));
 });
 
-test('new arrivals before every draw do not restart or starve the original batch', () => {
-  const pool = createWishPool(seeded()), base = wishes(20), list = [...base];
-  pool.set(list);
-  const shown = [];
-  for (let i = 0; i < 30; i++) {
-    list.unshift('新愿' + i);
-    pool.set(list);
-    shown.push(pool.next(true));
+for (const start of ['cold', 'cached', 'between rounds']) test('continuous arrivals leave slots for every original: ' + start, () => {
+  for (const random of [() => 0, () => .9999, seeded()]) {
+    const pool = createWishPool(random), base = wishes(20), list = [...base];
+    if (start !== 'cold') pool.set(list);
+    const prior = start === 'between rounds' ? take(pool, base.length) : [];
+    const shown = [];
+    for (let i = 0; i < 30; i++) {
+      list.unshift('新祝福' + i);
+      pool.set(list);
+      shown.push(pool.next(true));
+    }
+    if (prior.length) assert.notEqual(shown[0], prior.at(-1));
+    assert.equal(new Set(shown).size, 30);
+    assert.equal(shown.filter(text => !base.includes(text)).length, 10);
+    assert.ok(base.every(text => shown.includes(text)));
   }
-  assert.equal(new Set(shown).size, 30);
-  assert.ok(base.every(text => shown.includes(text)));
 });
 
 test('canonical keys prefer the public text over local variants and preserve distinct emoji', () => {
@@ -74,6 +102,16 @@ test('a post acknowledged just after its own fireworks cannot echo at the end of
   const round = take(pool, others.length + 1, true);
   assert.notEqual(round[0], '一路生花');
   assert.deepEqual(new Set(round), new Set([...others, '一路生花']));
+});
+
+test('a delayed public copy cannot cause an immediate personal encore', () => {
+  const pool = createWishPool(() => 0), base = wishes(24);
+  pool.set(base);
+  take(pool, 8, true);
+  pool.featured('我的祝福');
+  pool.set(base, ['我的祝福']);
+  assert.ok(!take(pool, 8, true).includes('我的祝福'));
+  assert.equal(pool.next(true), '我的祝福');
 });
 
 test('only older wishes outside the public feed are eligible for personal encores', () => {

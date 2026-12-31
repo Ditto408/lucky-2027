@@ -1,4 +1,4 @@
-function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
+function startLuckyGame(spriteImg,getArt,audio,getNight,moderation,loadPolicy){
   'use strict';
   const $=id=>document.getElementById(id);
   // The Worker owns both public reads and writes.
@@ -95,7 +95,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     meaningless:'试试加上文字或表情，仅自己可见'
   };
   function publishNotice(text){
-    if(!policy)return '暂时无法公开，仅自己可见';
+    if(!policy)return '公开服务暂未就绪，请重试或勾选「只给自己看」';
     const result=policy.moderateBlessing(text);
     return result.ok?'':reasons[result.reason]||'这条祝福仅自己可见';
   }
@@ -140,8 +140,8 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     sky?.setBlessings(shared,[...mine]);
   }
   const feedCacheKey='lucky-sheep-2027.public-blessings.v2';
-  const feedTTL=60000;
-  let refreshedAt=0,feedTimer,feedRevision=0;
+  const feedTTL=15000;
+  let refreshedAt=0,feedTimer,feedRevision=0,feedFailures=0,feedRetryAt=0;
   // Older tabs can still write the old cache. Use it only on first upgrade,
   // and revalidate immediately even if its timestamp was recent.
   function restoreFeed(){
@@ -157,22 +157,32 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     try{localStorage.setItem(feedCacheKey,JSON.stringify({ts:refreshedAt,items:sharedBlessings}))}catch{}
     syncBlessingPool();
   }
+  function retryDelay(res){
+    const after=res?.headers.get('Retry-After')?.trim()||'';
+    const delay=/^\d+$/.test(after)?Number(after)*1000:/^[a-z]{3},/i.test(after)?Date.parse(after)-Date.now():0;
+    return Math.max(0,Math.min(delay||0,3600000));
+  }
   async function loadPublicFeed(force=false){
     if(!policy||!BLESSING_API||feedLoading)return;
-    if(!force&&refreshedAt&&Date.now()-refreshedAt<feedTTL)return;
+    const age=Date.now()-refreshedAt;
+    if(!force&&refreshedAt&&age>=0&&age<feedTTL)return;
     feedLoading=true;
     const revision=feedRevision;
     try{
       const {res,data}=await fetchJsonWithTimeout(BLESSING_API,{cache:'no-store'});
-      if(!res.ok||!Array.isArray(data?.items)||data.error||data.items.some(s=>typeof s!=='string'))return;
+      if(!res.ok||!Array.isArray(data?.items)||data.error||data.items.some(s=>typeof s!=='string')){
+        feedRetryAt=Date.now()+retryDelay(res);return false;
+      }
       // An earlier GET can finish after the POST confirming a new wish.
-      if(revision!==feedRevision)return true;
+      if(revision!==feedRevision)return false;
       sharedBlessings=publicItems(data.items);
       const stale=res.headers.get('X-Cache')==='STALE';
       refreshedAt=Date.now()-(stale?feedTTL-12000:0);
+      feedFailures=feedRetryAt=0;
       storeFeed();return true;
     }catch{
       // Keep the last good feed until the Worker responds again.
+      return false;
     }finally{
       feedLoading=false;
     }
@@ -184,15 +194,22 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
   }
   async function refreshWhileVisible(force=false){
     stopFeed();
-    if(party.hidden||document.hidden||!policy||!BLESSING_API)return;
+    if(party.hidden||document.hidden||!BLESSING_API)return;
+    if(!policy){ensurePolicy();return}
     const watch=feedWatch,joined=force===true&&!!visibleRequest;
+    if(!visibleRequest&&feedRetryAt>Date.now()){
+      feedTimer=setTimeout(()=>refreshWhileVisible(true),feedRetryAt-Date.now());return;
+    }
     if(!visibleRequest)visibleRequest=loadPublicFeed(force===true).finally(()=>{visibleRequest=null});
     const loaded=await visibleRequest;
     if(watch!==feedWatch||party.hidden||document.hidden)return;
     // A reconnect may coincide with the previous connection's failed GET.
     if(joined&&!loaded)return refreshWhileVisible(true);
-    // Schedule from the completed response or the residual cache lifetime.
-    // A failed request with expired data must not spin on a zero delay.
+    if(loaded===false){
+      // Keep the old sky visible while a transient failure clears.
+      const delay=Math.min(60000,5000*2**Math.min(feedFailures++,4));
+      feedTimer=setTimeout(()=>refreshWhileVisible(true),Math.max(delay,feedRetryAt-Date.now()));return;
+    }
     const remaining=refreshedAt+feedTTL-Date.now();
     feedTimer=setTimeout(refreshWhileVisible,remaining>0?Math.min(remaining,feedTTL):feedTTL);
   }
@@ -224,7 +241,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
   const resultPrefix='lucky-sheep-2027.result.v1.',waitPrefix='lucky-sheep-2027.wait.v1.';
   const clearKey='lucky-sheep-2027.history-reset.v1',limitKey='lucky-sheep-2027.rate-until.v1';
   const postGap=6250,resultTTL=24*60*60*1000;
-  let retryTimer,nextPostAt=0,inFlight=null,historyEpoch='',storageIssue=false;
+  let retryTimer,backupTimer,nextPostAt=0,inFlight=null,historyEpoch='',storageIssue=false;
   const localResults=new Map();
   function stored(key){
     try{return localStorage.getItem(key)}
@@ -276,7 +293,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     if(existing)return existing;
     const id=randomId(),created=Date.now();
     const saved=put(jobPrefix+id,JSON.stringify({text,created}));
-    const job={text,id,created,attempts:0,nextAt:0,serverUntil:0,saved};
+    const job={text,id,created,attempts:0,nextAt:0,serverUntil:0,saved,unstarted:true};
     pendingBlessings.push(job);
     return job;
   }
@@ -291,11 +308,22 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     return Number.isFinite(value)&&value>Date.now()?Math.min(value,Date.now()+3600000):0;
   }
   function syncWait(job){
-    const until=boundedUntil(parsed(waitPrefix+job.id)?.serverUntil);
+    const wait=parsed(waitPrefix+job.id);
+    const until=boundedUntil(wait?.serverUntil);
     job.serverUntil=Math.max(job.serverUntil||0,until);
-    job.nextAt=Math.max(job.nextAt,job.serverUntil);
+    // A sleeping tab may resume its own timer before a storage event arrives.
+    // For a locally queued but unsent job any saved wait came from a peer.
+    if(job!==inFlight&&!job.waitUnsaved&&wait&&
+       (job.unstarted||boundedUntil(wait.sendingUntil)||job.attempts&&wait.attempts>job.attempts))job.backup=true;
+    if(!job.backup){job.nextAt=Math.max(job.nextAt,job.serverUntil);return}
+    // A backup can wake for a different job or acquire the lock after the
+    // owner has already retried. Recheck this job's own budget and deadline.
+    job.attempts=wait?.paused?5:Number.isInteger(wait?.attempts)?
+      Math.max(0,Math.min(5,wait.attempts)):wait?1:0;
+    const at=wait?Math.max(boundedUntil(wait.retryAt),boundedUntil(wait.sendingUntil)):job.created+8000;
+    job.nextAt=job.attempts>=5?Infinity:Math.max(at,job.serverUntil)+500;
   }
-  function readOutbox(){
+  function readOutbox(changedKey){
     pendingBlessings=pendingBlessings.filter(stillPending);
     const ids=new Set(pendingBlessings.map(job=>job.id));
     for(const key of storageKeys()){
@@ -304,9 +332,13 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
       if(ids.has(id)||!/^[0-9a-f]{32}$/.test(id)||receipt(id))continue;
       const {text,created,serverUntil}=parsed(key)||{};
       if(typeof text!=='string'||!Number.isFinite(created)||publishNotice(text)||!policy.fits(text))continue;
-      pendingBlessings.push({text,id,created,attempts:0,nextAt:0,serverUntil:boundedUntil(serverUntil),saved:true});
+      const backup=!!changedKey||!!boundedUntil(parsed(waitPrefix+id)?.sendingUntil);
+      pendingBlessings.push({text,id,created,attempts:0,nextAt:0,serverUntil:boundedUntil(serverUntil),saved:true,backup});
     }
-    for(const job of pendingBlessings)syncWait(job);
+    for(const job of pendingBlessings){
+      if(job!==inFlight&&changedKey===waitPrefix+job.id)job.backup=true;
+      syncWait(job);
+    }
     nextPostAt=Math.max(nextPostAt,boundedUntil(Number(stored(limitKey))));
     pendingBlessings.sort((a,b)=>a.created-b.created);
     if(!pendingBlessings.length){clearTimeout(retryTimer);retryTimer=null}
@@ -323,7 +355,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
       if(key.startsWith(resultPrefix)&&!receipt(key.slice(resultPrefix.length))){
         if(!stored(jobPrefix+key.slice(resultPrefix.length)))put(key,null);
       }
-      if(key.startsWith(waitPrefix)&&!boundedUntil(parsed(key)?.serverUntil))put(key,null);
+      if(key.startsWith(waitPrefix)&&!stored(jobPrefix+key.slice(waitPrefix.length)))put(key,null);
     }
     readOutbox();
     const legacy=readList(pendingBlessKey);
@@ -374,12 +406,12 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     };
     if(messages[state])reportDelivery(job,messages[state]);
   }
-  function syncDelivery(){
+  function syncDelivery(changedKey){
     const epoch=stored(clearKey);
     const cleared=epoch!==undefined&&(epoch||'')!==historyEpoch;
     if(cleared)historyEpoch=epoch||'';
     const previous=pendingBlessings;
-    readOutbox();
+    readOutbox(changedKey);
     const mine=stored(myBlessKey);
     if(mine!==undefined&&!historyUnsaved)myBlessings=publicItems(readList(myBlessKey)).slice(0,20);
     // A quota error may prevent writing the marker but still allow deletion.
@@ -401,6 +433,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
       if(pendingBlessings.includes(job))continue;
       const result=receipt(job.id);
       if(result&&publishedStates.includes(result.state)){
+        if(job.backup||changedKey)nextPostAt=Math.max(nextPostAt,boundedUntil(result.at+postGap));
         feedRevision++;
         if(result.state!=='deduplicated')sharedBlessings=publicItems([job.text,...sharedBlessings]);
       }
@@ -454,19 +487,20 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
   }
   function retryJob(job){
     syncWait(job);
+    if(job.backup&&boundedUntil(parsed(waitPrefix+job.id)?.sendingUntil))return;
+    job.unstarted=false;
+    job.backup=false;
     job.attempts=0;
     job.nextAt=job.serverUntil||0;
   }
   function resumePending(){
     syncDelivery();
-    for(const job of pendingBlessings)if(job!==inFlight)retryJob(job);
+    for(const job of pendingBlessings)if(job!==inFlight&&!job.backup)retryJob(job);
     return flushPendingBlessings();
   }
   function retryLater(job,res){
     if(!stillPending(job)){syncDelivery();return}
-    const after=res?.headers.get('Retry-After')?.trim()||'';
-    const delay=/^\d+$/.test(after)?Number(after)*1000:/^[a-z]{3},/i.test(after)?Date.parse(after)-Date.now():0;
-    const deadline=Date.now()+Math.max(0,Math.min(delay||0,3600000));
+    const deadline=Date.now()+retryDelay(res);
     syncWait(job);
     job.serverUntil=Math.max(job.serverUntil,deadline);
     if(res?.status===429){
@@ -474,14 +508,18 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
       job.serverUntil=nextPostAt;
       if(!put(limitKey,String(nextPostAt)))job.waitUnsaved=true;
     }
-    if(job.saved&&job.serverUntil>Date.now()&&!put(waitPrefix+job.id,JSON.stringify({serverUntil:job.serverUntil})))job.waitUnsaved=true;
-    if(++job.attempts>4){
+    const backoff=3000*2**job.attempts;
+    job.nextAt=Math.max(job.serverUntil,Date.now()+backoff);
+    const wait={serverUntil:job.serverUntil};
+    if(job.nextAt>job.serverUntil)wait.retryAt=job.nextAt;
+    if(++job.attempts>4)wait.paused=true;
+    if(job.attempts>1)wait.attempts=job.attempts;
+    if(job.saved&&!put(waitPrefix+job.id,JSON.stringify(wait)))job.waitUnsaved=true;
+    if(wait.paused){
       job.nextAt=Infinity;
       reportDelivery(job,job.saved?'已在本机绽放，下次进入时重试':'未能保存，可在本页重试');
       return;
     }
-    const backoff=3000*2**(job.attempts-1);
-    job.nextAt=Math.max(job.serverUntil,Date.now()+backoff);
     reportDelivery(job,job.waitUnsaved?'等待时间仅在本页有效，请暂勿关闭':job.saved?'已在本机绽放，稍后自动重试发布':'仅在本页自动重试，请暂勿关闭');
   }
   function finishJob(job,state,reason){
@@ -504,14 +542,18 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     syncWait(job);
     nextPostAt=Math.max(nextPostAt,boundedUntil(Number(stored(limitKey))));
     if(Math.max(job.nextAt,nextPostAt)>Date.now()||navigator.onLine===false)return;
+    job.unstarted=false;
+    job.backup=false;
+    // Slow retries also need an in-flight window on browsers without Web Locks.
+    if(job.saved)put(waitPrefix+job.id,JSON.stringify({sendingUntil:Date.now()+8000,attempts:job.attempts}));
     inFlight=job;updateDelivery();
     try{
       const {res,data}=await fetchJsonWithTimeout(BLESSING_API,{
-        method:'POST',headers:{'Content-Type':'application/json'},
+        method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
         body:JSON.stringify({text:job.text,clientId:getClientId(),submissionId:job.id})
       });
       if(!stillPending(job)){syncDelivery();return}
-      if(res.status>=500||[408,409,429].includes(res.status)||(res.ok&&data?.ok!==true)){
+      if(res.status>=500||[408,409,429].includes(res.status)||(res.ok&&(data?.ok!==true||data.error||data.moderated))){
         retryLater(job,res);return;
       }
       if(res.ok&&data?.ok===true){
@@ -520,6 +562,15 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
       }else finishJob(job,res.status===422||data?.moderated?'rejected':'failed',data?.reason);
     }catch{retryLater(job)}
     finally{inFlight=null}
+  }
+  function scheduleBackup(){
+    clearTimeout(backupTimer);
+    if(document.hidden||navigator.onLine===false||!policy)return;
+    let due=Infinity;
+    for(const job of pendingBlessings)if(job.backup)due=Math.min(due,Math.max(nextPostAt,job.nextAt));
+    if(Number.isFinite(due))backupTimer=setTimeout(()=>{
+      if(!document.hidden)flushPendingBlessings();
+    },Math.max(0,due-Date.now()));
   }
   async function flushPendingBlessings(){
     if(flushingPending)return;
@@ -629,17 +680,31 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     refreshCountdown();
   }
 
-  // Keep public posting disabled until the moderation script is available.
-  if(!policy&&moderation)moderation.then(loaded=>{
-    if(!loaded)return;
+  // If the first download failed, entering the sky, reconnecting or tapping
+  // retry can recover in place. Never auto-submit a draft on script load.
+  let policyLoading=false;
+  async function ensurePolicy(request){
+    if(policy||policyLoading)return;
+    policyLoading=true;
+    const loaded=await (request||globalThis.blessingPolicy||loadPolicy?.());
+    policyLoading=false;
+    if(!loaded){
+      if(!blessForm.hidden)updateInput();
+      if(!party.hidden&&!document.hidden){
+        stopFeed();
+        feedTimer=setTimeout(refreshWhileVisible,15000);
+      }
+      return;
+    }
     policy=loaded;
     restoreDelivery();
     restoreFeed();
     syncBlessingPool();
     if(!blessForm.hidden)updateInput();
     flushPendingBlessings();
-    refreshWhileVisible();
-  });
+    refreshWhileVisible(true);
+  }
+  if(!policy&&moderation)ensurePolicy(moderation);
   restoreDelivery();
   restoreFeed();
   syncBlessingPool();
@@ -1324,7 +1389,20 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     if(!blessInput)return;
     const text=cleanWish();
     if(!text||wishLimit(text).problem){updateInput();blessInput.focus();return}
-    const notice=$('private-wish').checked?'仅本次播放，不保存、不公开':publishNotice(text);
+    const privateOnly=$('private-wish').checked;
+    if(!privateOnly&&!policy){
+      ensurePolicy();updateInput();blessInput.focus();return;
+    }
+    const notice=privateOnly?'仅本次播放，不保存、不公开':publishNotice(text);
+    // Do not consume a public draft if there is nowhere to enqueue it.
+    if(!notice&&BLESSING_API){
+      readOutbox();
+      if(pendingBlessings.length>=10&&!pendingBlessings.some(job=>job.text===text)){
+        updateDelivery();
+        hint.textContent='待发布已满，请稍后再发或先处理祝福记录';
+        blessInput.focus();return;
+      }
+    }
     $('private-wish').checked=false;
     haptic(15);
     blessInput.value='';
@@ -1345,16 +1423,11 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
       report(notice||'已在本机绽放，未公开');return;
     }
     const now=Date.now();
-    readOutbox();
     const duplicate=pendingBlessings.find(job=>job.text===text);
     if(!duplicate&&lastSubmit.published&&lastSubmit.text===text&&now-lastSubmit.ts<3000){
       updateDelivery();
       report(lastSubmit.result||'已再次绽放，不重复发布');
       return;
-    }
-    if(!duplicate&&pendingBlessings.length>=10){
-      lastSubmit={text:'',ts:0};
-      report('等待发布的祝福较多，这条仅自己可见');return;
     }
     const job=duplicate||enqueueWish(text);
     if(!job){
@@ -1461,7 +1534,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
     $('bless-send').disabled=!text||!!problem;
     blessInput.setAttribute('aria-invalid',String(!!problem));
     blessForm.classList.toggle('local-only',!!notice);
-    $('bless-send').textContent=notice&&!problem?'自己看':'发射';
+    $('bless-send').textContent=!policy&&!$('private-wish').checked?'重试':notice&&!problem?'自己看':'发射';
     if(hint.textContent!==(notice||publicHint))hint.textContent=notice||publicHint;
     fitWishInput();
   }
@@ -1682,7 +1755,10 @@ function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
   window.addEventListener('storage',event=>{
     if(event.key===collectionKey&&!rolling&&party.hidden&&sheet.hidden&&restoreCollection())update();
     if(event.key===null||[myBlessKey,oldPersonalKey,clearKey,limitKey,pendingBlessKey].includes(event.key)||
-      [jobPrefix,resultPrefix,waitPrefix].some(prefix=>event.key?.startsWith(prefix)))syncDelivery();
+      [jobPrefix,resultPrefix,waitPrefix].some(prefix=>event.key?.startsWith(prefix))){
+      syncDelivery(event.key);
+      scheduleBackup();
+    }
   });
   // Store screen names only. Never put text or generated pictures in history.
   window.addEventListener('popstate',()=>{

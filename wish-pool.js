@@ -16,6 +16,10 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
     return list;
   }
 
+  function newestFirst(keys) {
+    return [...shuffle(keys.slice(0, 2)), ...shuffle(keys.slice(2))];
+  }
+
   function unique(list, exclude) {
     const result = new Map();
     for (const value of list) {
@@ -31,15 +35,24 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
     const updated = unique(list);
     personal = unique(mine, updated);
     encores = encores.filter(key => personal.has(key));
+    const keys = [...updated.keys()];
     queue = queue.filter(key => updated.has(key));
     // A local burst can play before its POST is acknowledged. Count it as
     // already shown this round, even if the old queue just ran out.
-    const added = [...updated.keys()].filter(key => !publicWishes.has(key) && !recent.includes(key));
-    if (added.length) {
+    const added = keys.filter(key => !publicWishes.has(key) && !recent.includes(key));
+    if (!recent.length) {
+      // A cached list may have arrived before the first live response.
+      queue = newestFirst(keys);
+      // The opening pair has priority already. Pace later batches from
+      // the first draw, even when a new batch comes before every draw.
+      fresh = new Set(queue.slice(0, 1));
+    } else if (added.length) {
+      // A refresh exactly between rounds must refill the old rotation too.
+      if (!queue.length) queue = shuffle(keys.filter(key => publicWishes.has(key) || recent.includes(key)));
       // Only the newest batch gets priority. Unplayed older arrivals keep
       // their place even when the feed changes faster than the fireworks.
       fresh = new Set(queue.length ? added : []);
-      queue.push(...shuffle(added));
+      queue.push(...newestFirst(added));
     }
     publicWishes = updated;
   }
@@ -86,7 +99,8 @@ globalThis.createWishPool = function createWishPool(random = Math.random) {
   function featured(text) {
     const key = keyOf(text);
     remember(key);
-    if (personal.has(key)) untilEncore = 8;
+    // A new submission can be featured before it reaches either list.
+    untilEncore = 8;
     queue = queue.filter(k => k !== key);
     encores = encores.filter(k => k !== key);
     fresh.delete(key);

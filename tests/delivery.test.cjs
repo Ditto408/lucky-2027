@@ -160,6 +160,8 @@ for(const legacy of [false,true])for(const phase of ['headers','body']){
 for(const [label,response] of [
   ['truncated',new Response('{"ok":')],['missing',new Response(null,{status:204})],
   ['no ack',Response.json({})],['explicit false',Response.json({ok:false})],
+  ['contradictory error',Response.json({ok:true,error:'busy'})],
+  ['contradictory moderation',Response.json({ok:true,moderated:true})],
   ['non-boolean',Response.json({ok:1})],['409',Response.json({},{status:409})],
   ['408',Response.json({},{status:408})],['network',()=>{throw new Error('offline')}]
 ]){
@@ -349,6 +351,40 @@ test('explicit private mode and filtered text play once, bypass storage, queue, 
     assert.equal(elements['retry-wish'].hidden,true);assert.equal(x.ctx.lastSubmit.text,'');
   }
 });
+function draftForm(a,text){
+  const plays=[],elements={'private-wish':{checked:false},'party-again':{focus(){}},sent:a.sent,'retry-wish':{}};
+  Object.assign(a.ctx,{blessInput:{value:text,focus(){}},$:id=>elements[id],haptic(){},sound:null,setComposing(){},
+    blessForm:{hidden:false},hint:{},updateInput(){},sky:{burstBlessing:s=>plays.push(s),setBlessings(){}}});
+  vm.runInContext(app.slice(app.indexOf('  function cleanWish('),app.indexOf('  function finishSpin(')),a.ctx);
+  return {plays,elements};
+}
+test('a full queue keeps the public draft for resubmission without local-only playback',async()=>{
+  const a=harness([],Array.from({length:10},(_,i)=>'新年快乐第'+i+'天'),{offline:true});
+  const text='愿你天天有好事',{plays}=draftForm(a,text);
+  a.ctx.submitBlessing();
+  assert.equal(a.ctx.blessInput.value,text);assert.match(a.ctx.hint.textContent,/已满/);
+  assert.deepEqual(plays,[]);assert.equal(a.ctx.pendingBlessings.length,10);
+  a.ctx.cancelPending(a.ctx.pendingBlessings[0].id);
+  a.ctx.submitBlessing();await tick();
+  assert.equal(a.ctx.pendingBlessings.at(-1).text,text);assert.deepEqual(plays,[text]);
+});
+test('recovering a missing public policy preserves the draft and waits for explicit submission',async()=>{
+  const a=harness([Response.json({items:['新的一年']}),ok],[]);
+  const text='愿你处处遇见美好',{plays}=draftForm(a,text);
+  const real=a.ctx.blessingPolicy;
+  vm.runInContext('policy=globalThis.blessingPolicy=undefined',a.ctx);
+  let finish,loads=0;
+  a.ctx.loadPolicy=()=>{loads++;return new Promise(r=>finish=r)};
+  a.ctx.submitBlessing();a.ctx.submitBlessing();assert.equal(loads,1);
+  finish(null);await tick();
+  assert.equal(a.calls.length,0);assert.equal(a.storage.size,0);
+  assert.equal(a.ctx.blessInput.value,text);assert.deepEqual(plays,[]);
+  await a.advance(15000);assert.equal(loads,2);finish(real);await tick();
+  assert.equal(a.calls.length,1);assert.equal(a.ctx.sharedBlessings[0],'新的一年');
+  assert.equal(a.ctx.blessInput.value,text);assert.deepEqual(plays,[]);
+  a.ctx.submitBlessing();await tick();assert.deepEqual(plays,[text]);
+  assert.equal(a.calls[1].init.method,'POST');assert.equal(a.ctx.lastSubmit.published,true);
+});
 test('an explicit server delay survives reconnect, ordinary backoff resumes immediately',async()=>{
   const x=harness([new Response(null,{status:503}),ok]);await x.flush();
   await x.ctx.resumePending();assert.equal(x.calls.length,2);
@@ -438,9 +474,23 @@ test('previous id never overwrites newer submission or private mode',async()=>{
     assert.equal(a.sent.textContent,'当前消息');assert.ok(!current.published);
   }
 });
-test('two pending responses for the same id converge without a second history entry',async()=>{
+test('a previously restored job cannot race the first sender even before a storage event',async()=>{
   let finish;const a=harness([()=>new Promise(r=>finish=r)],['一路有光']);
   const b=harness([ok],[],{storage:a.storage});const request=a.flush();await tick();await b.flush();
+  assert.equal(b.calls.length,0);
+  finish(ok());await request;await b.advance(9000);
+  assert.equal(b.calls.length,0);assert.equal(b.ctx.pendingBlessings.length,0);
+});
+test('two pending responses for the same id converge without a second history entry',async()=>{
+  let finish;const a=harness([()=>new Promise(r=>finish=r)],['一路有光']);
+  // Simulate a storage failure so concurrent responses are still possible.
+  const write=a.ctx.localStorage.setItem;
+  a.ctx.localStorage.setItem=(key,value)=>{
+    if(key.startsWith(waitKey))throw Error('quota');
+    write(key,value);
+  };
+  const b=harness([ok],[],{storage:a.storage});const request=a.flush();await tick();await b.flush();
+  assert.equal(b.calls.length,1);
   finish(busy());await request;
   assert.equal(a.ctx.pendingBlessings.length,0);assert.equal(a.ctx.lastSubmit.published,true);
   assert.deepEqual([...a.ctx.myBlessings],['一路有光']);assert.deepEqual(a.waits(),[]);
@@ -467,11 +517,32 @@ test('pending in an existing tab observes a remote deadline before sending',asyn
   await a.flush();await b.flush();assert.equal(b.calls.length,0);assert.deepEqual(b.waits(),[45000]);
   await b.advance(45000);assert.equal(b.calls.length,1);
 });
+for(const state of ['closed','cancelled','delivered'])test('a visible tab backs up the sender timer: '+state,async()=>{
+  const storage=new Map();
+  const a=harness([state==='delivered'?ok:()=>busy(503,'6')],[],{storage});
+  const b=harness([ok],[],{storage});
+  let notify;
+  b.ctx.collectionKey='collection';
+  b.ctx.window={addEventListener(type,fn){if(type==='storage')notify=key=>fn({key})}};
+  vm.runInContext(app.slice(app.indexOf("  window.addEventListener('storage',"),app.indexOf("  window.addEventListener('popstate',")),b.ctx);
+  const job=a.ctx.enqueueWish('一路平安');
+  notify(jobKey+job.id);
+  assert.equal(b.calls.length,0);
+  await a.flush();assert.ok(a.calls[0].init.keepalive);
+  notify(state==='delivered'?jobKey+job.id:'lucky-sheep-2027.wait.v1.'+job.id);
+  if(state==='cancelled'){a.ctx.cancelPending(job.id);notify(jobKey+job.id)}
+  await b.advance(5999);assert.equal(b.calls.length,0);
+  await b.advance(1001);
+  if(state==='closed')assert.deepEqual(JSON.parse(b.calls[0].init.body),JSON.parse(a.calls[0].init.body));
+  await b.advance(60000);
+  assert.equal(b.calls.length,state==='closed'?1:0);
+  assert.equal(b.ctx.pendingBlessings.length,0);
+});
 test('visible feed schedules from response and uses residual TTL without overlapping or rearming after leave',async()=>{
   const fresh=()=>Response.json({items:['平安']});let release;
   const x=harness([()=>new Promise(r=>release=r),fresh,fresh],[]);
   x.ctx.refreshWhileVisible();await x.advance(250);release(fresh());await tick();
-  await x.advance(57750);x.ctx.refreshWhileVisible();x.ctx.refreshWhileVisible();
+  await x.advance(12750);x.ctx.refreshWhileVisible();x.ctx.refreshWhileVisible();
   await x.advance(2249);assert.equal(x.calls.length,1);await x.advance(1);assert.equal(x.calls.length,2);
   x.ctx.document.hidden=true;x.ctx.refreshWhileVisible();await x.advance(125000);
   assert.equal(x.calls.length,2);
@@ -480,11 +551,22 @@ test('visible feed schedules from response and uses residual TTL without overlap
   y.ctx.refreshWhileVisible();y.ctx.refreshWhileVisible(true);y.ctx.party.hidden=true;
   late(fresh());await tick();await y.advance(125000);assert.equal(y.calls.length,1);assert.deepEqual(y.waits(),[]);
 });
-test('stale and failed visible refreshes never busy-loop',async()=>{
-  const a=harness([Response.json({items:['保留我']},{headers:{'X-Cache':'STALE'}}),()=>busy(),ok],[]);
+test('a stale feed and a failed refresh retain the last good text and back off',async()=>{
+  const a=harness([Response.json({items:['保留我']},{headers:{'X-Cache':'STALE'}}),()=>busy(),()=>busy(),()=>Response.json({items:['新祝福']})],[]);
   a.ctx.refreshWhileVisible();await tick();await a.advance(11999);assert.equal(a.calls.length,1);
   await a.advance(1);assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'保留我');
-  await a.advance(59000);assert.equal(a.calls.length,2);
+  await a.advance(4999);assert.equal(a.calls.length,2);
+  await a.advance(1);assert.equal(a.calls.length,3);
+  await a.advance(9999);assert.equal(a.calls.length,3);assert.equal(a.ctx.sharedBlessings[0],'保留我');
+  await a.advance(1);assert.equal(a.ctx.sharedBlessings[0],'新祝福');
+  assert.deepEqual(a.waits(),[15000]);
+});
+
+test('a first public read failure honors Retry-After, even across a reconnect',async()=>{
+  const a=harness([()=>busy(503,'9'),()=>Response.json({items:['重逢']})],[]);
+  await a.ctx.refreshWhileVisible(true);await a.advance(1000);await a.ctx.refreshWhileVisible(true);
+  await a.advance(7999);assert.equal(a.calls.length,1);
+  await a.advance(1);assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'重逢');
 });
 
 test('server deadline wins over stale storage notices and does not leak to unrelated jobs',async()=>{
@@ -557,5 +639,127 @@ test('reconnect during a failing GET refreshes once after the failed request set
   const joined=a.ctx.refreshWhileVisible(true),again=a.ctx.refreshWhileVisible(true);
   assert.equal(a.calls.length,1);finish(busy());await Promise.all([first,joined,again]);
   assert.equal(a.calls.length,2);assert.equal(a.ctx.sharedBlessings[0],'重连成功');
-  assert.deepEqual(a.waits(),[60000]);
+  assert.deepEqual(a.waits(),[15000]);
+});
+
+// Receiver is open before the first POST. Forward only storage changes, never
+// a focus, reload or reconnect that would itself restart delivery.
+function watchDelivery(page){
+  let notify;
+  page.ctx.collectionKey='collection';
+  page.ctx.window={addEventListener(type,fn){if(type==='storage')notify=key=>fn({key})}};
+  vm.runInContext(app.slice(app.indexOf("  window.addEventListener('storage',"),app.indexOf("  window.addEventListener('popstate',")),page.ctx);
+  return notify;
+}
+const waitKey='lucky-sheep-2027.wait.v1.';
+for(const state of ['sending','backoff']){
+  test('a sleeping tab honors takeover of an unsent second wish during '+state,async()=>{
+    const storage=new Map(),a=harness([ok,ok],[],{storage});
+    let release;
+    const b=harness([state==='sending'?()=>new Promise(r=>release=r):()=>busy()],[],{storage});
+    const notify=watchDelivery(b);
+    a.ctx.enqueueWish('第一句');const second=a.ctx.enqueueWish('第二句');
+    await a.flush();notify(jobKey+second.id);
+    await b.advance(8500);
+    assert.equal(b.calls.length,1);
+    // Wake the sender before its queued storage events have run.
+    a.ctx.Date.now=()=>now0+8501;
+    await a.flush();assert.equal(a.calls.length,1);
+    if(release){release(ok());await tick()}
+  });
+}
+test('an eligible backup never resends a different paused wish',async()=>{
+  const storage=new Map(),fail=()=>busy();
+  const a=harness([fail,fail,fail,fail,fail,()=>busy(503,'6')],[],{storage});
+  const b=harness([ok,ok],[],{storage}),notify=watchDelivery(b);
+  const paused=a.ctx.enqueueWish('暂时停下');await a.flush();await a.advance(45000);
+  assert.equal(paused.attempts,5);
+  await b.advance(45000);notify(waitKey+paused.id);
+  const live=a.ctx.enqueueWish('请送达');await a.flush();notify(waitKey+live.id);
+  await b.advance(60000);
+  assert.deepEqual(b.calls.map(c=>JSON.parse(c.init.body).submissionId),[live.id]);
+  assert.equal(b.ctx.pendingBlessings[0].id,paused.id);
+});
+test('without Web Locks a slow retry remains owned until its response or timeout',async()=>{
+  const storage=new Map();let resolve;
+  const a=harness([()=>busy(),()=>new Promise(r=>resolve=r)],[],{storage});
+  const b=harness([ok],[],{storage}),notify=watchDelivery(b);
+  const job=a.ctx.enqueueWish('愿你事事顺意');
+  await a.flush();notify(waitKey+job.id);
+  await a.advance(3000);await b.advance(3000);
+  assert.equal(a.calls.length,2);
+  // Even before the next storage event, check the latest state before sending.
+  await b.advance(4000);assert.equal(b.calls.length,0);
+  resolve(ok());await tick();notify(jobKey+job.id);
+  await b.advance(30000);assert.equal(b.calls.length,0);
+});
+test('a second tab submitting its own wish respects the first tab’s exponential backoff',async()=>{
+  const storage=new Map();
+  const a=harness([()=>busy(),()=>busy()],[],{storage});
+  const b=harness([ok,ok],[],{storage}),notify=watchDelivery(b);
+  const remote=a.ctx.enqueueWish('旧心愿');
+  await a.flush();await a.advance(3000);await b.advance(3000);notify(waitKey+remote.id);
+  const local=b.ctx.enqueueWish('新心愿');await b.flush();
+  assert.equal(JSON.parse(b.calls[0].init.body).submissionId,local.id);
+  await b.advance(8000);
+  assert.equal(b.calls.length,2);
+  assert.equal(JSON.parse(b.calls[1].init.body).submissionId,remote.id);
+  assert.ok(b.calls[1].at>=now0+9000);
+});
+test('automatic handoff shares one five-attempt budget across senders',async()=>{
+  const storage=new Map(),fail=()=>busy();
+  const a=harness([fail,fail,fail],[],{storage}),b=harness(Array(6).fill(fail),[],{storage});
+  const notify=watchDelivery(b),job=a.ctx.enqueueWish('雨过天晴');
+  await a.flush();await a.advance(9000);await b.advance(9000);notify(waitKey+job.id);
+  await b.advance(120000);
+  assert.equal(a.calls.length,3);
+  assert.equal(b.calls.length,2);
+  assert.ok(b.calls[0].at>=now0+21000);
+  assert.ok(b.calls[1].at>=b.calls[0].at+24000);
+  assert.equal(b.ctx.pendingBlessings[0].nextAt,Infinity);
+});
+test('a suspended sender waking during backup cannot race or shorten the new backoff',async()=>{
+  const storage=new Map();let finish;
+  const a=harness([()=>busy(),ok],[],{storage});
+  const b=harness([()=>new Promise(r=>finish=r)],[],{storage}),notify=watchDelivery(b);
+  const job=a.ctx.enqueueWish('春日安好');await a.flush();notify(waitKey+job.id);
+  await b.advance(3500);assert.equal(b.calls.length,1);
+  // The old tab wakes before queued storage events run.
+  await a.advance(4000);assert.equal(a.calls.length,1);
+  const c=harness([ok],[],{storage});await c.advance(4000);await c.flush();
+  assert.equal(c.calls.length,0);
+  finish(busy());await tick();notify(waitKey+job.id);
+  await a.advance(5000);assert.equal(a.calls.length,1);
+  await a.advance(3000);assert.equal(a.calls.length,2);
+  assert.equal(JSON.parse(a.calls[1].init.body).submissionId,job.id);
+});
+test('a remote 429 gates every job even if the limited job is cancelled',async()=>{
+  const storage=new Map(),a=harness([()=>busy(429,'12')],[],{storage});
+  const b=harness([ok],[],{storage}),notify=watchDelivery(b);
+  const blocked=a.ctx.enqueueWish('先等等');await a.flush();notify(waitKey+blocked.id);
+  a.ctx.cancelPending(blocked.id);notify(jobKey+blocked.id);
+  const mine=b.ctx.enqueueWish('下一条');await b.flush();
+  await b.advance(11999);assert.equal(b.calls.length,0);
+  await b.advance(1);assert.equal(b.calls.length,1);
+  assert.equal(JSON.parse(b.calls[0].init.body).submissionId,mine.id);
+});
+test('a failed wait update cannot turn our own in-flight marker into endless retries',async()=>{
+  const a=harness(Array(20).fill(()=>busy()));
+  const write=a.ctx.localStorage.setItem;
+  a.ctx.localStorage.setItem=(key,value)=>{
+    if(key.startsWith(waitKey)&&!JSON.parse(value).sendingUntil)throw Error('quota');
+    write(key,value);
+  };
+  await a.flush();await a.advance(90000);
+  assert.equal(a.calls.length,5);
+  assert.equal(a.ctx.pendingBlessings[0].nextAt,Infinity);
+});
+test('a backup coming online does not cancel the active sender’s ordinary delay',async()=>{
+  const storage=new Map(),a=harness([()=>busy()],[],{storage}),b=harness([ok],[],{storage});
+  const notify=watchDelivery(b),job=a.ctx.enqueueWish('重逢');
+  await a.flush();notify(waitKey+job.id);
+  await b.ctx.resumePending();await b.advance(2999);
+  assert.equal(b.calls.length,0);await b.advance(1001);
+  assert.equal(b.calls.length,1);
+  assert.equal(JSON.parse(b.calls[0].init.body).submissionId,job.id);
 });

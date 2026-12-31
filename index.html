@@ -219,7 +219,7 @@
           <span id="remaining">0/40</span>
           <button id="bless-send" class="bless-send" type="submit" disabled>发射</button>
         </div>
-        <p id="bless-hint" aria-live="polite">你的祝福大家都能看到，请别写个人信息哦</p>
+        <p id="bless-hint" aria-live="polite">发布成功后会在大家的夜空轮播，请别写个人信息哦</p>
         <div class="wish-options">
           <label><input id="private-wish" type="checkbox" autocomplete="off">只给自己看</label>
           <button id="cancel-bless" type="button">收起</button>
@@ -331,20 +331,21 @@
     function getNight(){
       return night||(night=Promise.all([
         window.festivalActs||optional('./festival.js?v=80','festivalActs'),
-        window.createWishPool||optional('./wish-pool.js?v=71','createWishPool'),
+        window.createWishPool||optional('./wish-pool.js?v=72','createWishPool'),
         window.fireworkSky||optional('./sky.js?v=80','fireworkSky')
       ]).catch(err=>{night=null;throw err}));
     }
-    const moderation=script('./worker/moderation.js?v=70','blessingPolicy').catch(()=>null);
+    const loadPolicy=()=>optional('./worker/moderation.js?v=70','blessingPolicy').catch(()=>null);
+    const moderation=loadPolicy();
     Promise.all([
       picture(new Image()),picture(document.querySelector('.toy')),picture(document.querySelector('.logo')),
       resource('./style.css?v=80','link',el=>!!el.sheet),
       script('./capsules.js?v=68','toyEngine'),
-      script('./app.js?v=86','startLuckyGame')
+      script('./app.js?v=87','startLuckyGame')
     ]).then(([sprites])=>{
       document.documentElement.style.setProperty('--cats','url("'+sprites.src+'")');
       document.documentElement.classList.add('ready');
-      window.startLuckyGame(sprites,getArt,audio,getNight,moderation);
+      window.startLuckyGame(sprites,getArt,audio,getNight,moderation,loadPolicy);
       clearTimeout(slow);
       notice.hidden=true;
     }).catch(()=>{
