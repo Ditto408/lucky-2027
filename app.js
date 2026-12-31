@@ -1,4 +1,4 @@
-function startLuckyGame(spriteImg,getArt,audio,getNight){
+function startLuckyGame(spriteImg,getArt,audio,getNight,moderation){
   'use strict';
   const $=id=>document.getElementById(id);
   // The Worker owns both public reads and writes.
@@ -89,7 +89,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
   function haptic(pattern){
     if(!document.hidden&&navigator.vibrate)try{navigator.vibrate(pattern)}catch{}
   }
-  const policy=globalThis.blessingPolicy;
+  let policy=globalThis.blessingPolicy;
   const reasons={
     contact_not_allowed:'可能包含联系方式，仅自己可见',
     link_not_allowed:'含有链接，仅自己可见',
@@ -554,6 +554,8 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
     }finally{flushingPending=false;updateDelivery()}
   }
   let countdownTimer,recordAction,recordOrigin,returnScroll=0;
+  // Embedded browsers without HTMLDialogElement use the same open attribute.
+  function recordsOpen(){return $('record-dialog').hasAttribute('open')}
   function recordCounts(){
     const legacy=readList(oldPersonalKey).length;
     return {history:myBlessings.length+legacy,pending:pendingBlessings.length};
@@ -572,7 +574,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
   }
   function refreshCountdown(){
     clearTimeout(countdownTimer);
-    if(!$('record-dialog').open||document.hidden||recordAction)return;
+    if(!recordsOpen()||document.hidden||recordAction)return;
     let running=false;
     for(const job of pendingBlessings){
       const row=$('outbox').querySelector('[data-job="'+job.id+'"]');
@@ -595,7 +597,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
     $('delivery-tools').hidden=!pending&&!history;
     $('outbox-count').textContent=pending?pending+' 条待发布 · ':'';
     $('record-summary').textContent=history||pending?'本机历史 '+history+' 条 · 待发布 '+pending+' 条':'暂无本机记录';
-    if(!$('record-dialog').open)return;
+    if(!recordsOpen())return;
     const expanded=new Set([...box.querySelectorAll('details[open]')].map(el=>el.parentElement.dataset.job));
     const focused=document.activeElement,focusId=focused?.closest('[data-job]')?.dataset.job;
     const scroll=$('record-scroll').scrollTop;
@@ -631,6 +633,17 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
     refreshCountdown();
   }
 
+  // Keep public posting disabled until the moderation script is available.
+  if(!policy&&moderation)moderation.then(loaded=>{
+    if(!loaded)return;
+    policy=loaded;
+    restoreDelivery();
+    restoreFeed();
+    syncBlessingPool();
+    if(!blessForm.hidden)updateInput();
+    flushPendingBlessings();
+    refreshWhileVisible();
+  });
   restoreDelivery();
   restoreFeed();
   syncBlessingPool();
@@ -1439,7 +1452,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
   // Mobile browsers can shrink the visual viewport without changing 100dvh.
   function fitKeyboard(){
     const view=window.visualViewport;
-    if(records.open){
+    if(recordsOpen()){
       records.style.height=(view?.height||innerHeight)+'px';
       records.style.top=(view?.offsetTop||0)+'px';
     }
@@ -1490,7 +1503,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
   };
   const records=$('record-dialog');
   function openRecords(){
-    if(blessForm.hidden||records.open)return;
+    if(blessForm.hidden||recordsOpen())return;
     returnScroll=party.scrollTop;
     blessInput.blur();
     recordAction=null;
@@ -1504,7 +1517,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
     $('record-close').focus({preventScroll:true});
   }
   function closeRecords(navigate=true){
-    if(!records.open)return;
+    if(!recordsOpen())return;
     clearTimeout(countdownTimer);recordAction=null;
     if(records.close)records.close();
     else{records.removeAttribute('open');party.removeAttribute('inert')}
@@ -1593,11 +1606,11 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
   posterModal?.addEventListener('click',e=>{if(e.target===posterModal)closePoster()});
   sheet.addEventListener('click',e=>{if(e.target===sheet||e.target.closest('.close'))leaveSheet()});
   document.addEventListener('keydown',e=>{
-    if(records.open){
+    if(recordsOpen()){
       if(e.key==='Escape'){e.preventDefault();previousRecordView()}
       else if(e.key==='Tab'){
         const keys=[...records.querySelectorAll('button,summary,[tabindex="0"]')].filter(n=>n.offsetParent!==null);
-        const first=keys[0],last=keys.at(-1);
+        const first=keys[0],last=keys[keys.length-1];
         if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
         if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
       }
@@ -1653,7 +1666,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
     const state=ownScreen();
     if(!posterModal.hidden&&state.layer!=='poster')closePoster();
     const managing=state.layer==='records'||state.layer==='confirm';
-    if(records.open&&!managing)closeRecords(false);
+    if(recordsOpen()&&!managing)closeRecords(false);
     if(recordAction&&state.layer!=='confirm')previousRecordView(false);
     if(!blessForm.hidden&&state.layer!=='compose'&&!managing){
       setComposing(false);$('party-again').focus({preventScroll:true});
@@ -1663,7 +1676,7 @@ function startLuckyGame(spriteImg,getArt,audio,getNight){
       if(party.hidden)showParty();
       else if(managing){
         if(blessForm.hidden)setComposing(true);
-        if(!records.open)openRecords();
+        if(!recordsOpen())openRecords();
       }else if(state.layer==='compose'&&blessForm.hidden)setComposing(true);
       else if(state.layer==='poster'&&posterModal.hidden)photo.click();
       return;

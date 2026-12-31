@@ -21,7 +21,7 @@
   <!-- Standalone so the recovery screen also works if the stylesheet fails. -->
   <style>
     body{margin:0;background:#79c7fa}
-    html:not(.ready) #stage,html:not(.ready) #effects,html:not(.ready) .symbols,[hidden]{display:none!important}
+    html:not(.ready) #stage,html:not(.ready) #effects,html:not(.ready) .symbols,#record-dialog:not([open]),[hidden]{display:none!important}
     #arrival{position:fixed;inset:0;z-index:120;display:flex;flex-direction:column;align-items:center;justify-content:center;
       background:linear-gradient(#79c7fa,#ddeeff);color:#173f76;font:700 17px/1.5 system-ui,sans-serif;text-align:center}
     #arrival svg{width:88px;height:88px;animation:arrive .9s ease-in-out infinite alternate}
@@ -284,15 +284,20 @@
   <script>
   (()=>{
     const notice=document.getElementById('arrival'),reload=notice.querySelector('button');
-    const slow=setTimeout(()=>{notice.hidden=false},1400);
+    notice.hidden=false;
+    // A slow mobile connection can still finish. Offer a way out without cancelling the download.
+    const slow=setTimeout(()=>{
+      notice.querySelector('p').textContent='网络有点慢，小羊还在赶来…';
+      reload.hidden=false;
+    },10000);
     reload.onclick=()=>location.reload();
 
     // Draws and saved cards stay available even if a night asset fails.
-    function resource(url,kind,ready,existing){
+    function resource(url,kind,ready,existing,timeout=0){
       function attempt(retry){
         return new Promise((resolve,reject)=>{
           const el=existing||document.createElement(kind);
-          const timer=setTimeout(()=>finish(false),7500);
+          const timer=timeout?setTimeout(()=>finish(false),timeout):null;
           function finish(ok){
             clearTimeout(timer);
             el.onload=el.onerror=null;
@@ -313,31 +318,33 @@
       }
       return attempt(false).catch(()=>attempt(true));
     }
-    function script(url,name){
-      return resource(url,'script',()=>!!window[name]).then(()=>window[name]);
+    function script(url,name,timeout){
+      return resource(url,'script',()=>!!window[name],null,timeout).then(()=>window[name]);
     }
+    const optional=(url,name)=>script(url,name,7500);
     const picture=el=>resource(el.getAttribute('src')||'./assets/cats.webp','img',img=>img.naturalWidth>0,el);
-    const audio=script('./sound.js?v=60','gameSound').catch(()=>null);
+    const audio=optional('./sound.js?v=60','gameSound').catch(()=>null);
     // Only fetch the group portrait renderer when someone opens a keepsake.
     let art;
-    const getArt=()=>art||(art=script('./keepsake.js?v=73','luckyArt').catch(err=>{art=null;throw err}));
+    const getArt=()=>art||(art=optional('./keepsake.js?v=73','luckyArt').catch(err=>{art=null;throw err}));
     let night;
     function getNight(){
       return night||(night=Promise.all([
-        window.festivalActs||script('./festival.js?v=80','festivalActs'),
-        window.createWishPool||script('./wish-pool.js?v=70','createWishPool'),
-        window.fireworkSky||script('./sky.js?v=80','fireworkSky')
+        window.festivalActs||optional('./festival.js?v=80','festivalActs'),
+        window.createWishPool||optional('./wish-pool.js?v=70','createWishPool'),
+        window.fireworkSky||optional('./sky.js?v=80','fireworkSky')
       ]).catch(err=>{night=null;throw err}));
     }
+    const moderation=script('./worker/moderation.js?v=70','blessingPolicy').catch(()=>null);
     Promise.all([
       picture(new Image()),picture(document.querySelector('.toy')),picture(document.querySelector('.logo')),
       resource('./style.css?v=80','link',el=>!!el.sheet),
       script('./capsules.js?v=68','toyEngine'),
-      script('./worker/moderation.js?v=70','blessingPolicy').catch(()=>null),script('./app.js?v=76','startLuckyGame')
+      script('./app.js?v=84','startLuckyGame')
     ]).then(([sprites])=>{
       document.documentElement.style.setProperty('--cats','url("'+sprites.src+'")');
       document.documentElement.classList.add('ready');
-      window.startLuckyGame(sprites,getArt,audio,getNight);
+      window.startLuckyGame(sprites,getArt,audio,getNight,moderation);
       clearTimeout(slow);
       notice.hidden=true;
     }).catch(()=>{

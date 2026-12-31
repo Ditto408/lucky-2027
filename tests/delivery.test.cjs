@@ -6,7 +6,7 @@ const {test}=require('node:test');
 const repo=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(repo,file),'utf8').replace(/\r\n/g,'\n');
 const app=read('app.js'),policy=read('worker/moderation.js');
-const start=app.indexOf('  const policy=globalThis.blessingPolicy;');
+const start=app.indexOf('  let policy=globalThis.blessingPolicy;');
 const end=app.indexOf('\n  syncBlessingPool();',app.indexOf('  async function flushPendingBlessings('));
 assert.ok(start>=0&&end>start);
 const script=new vm.Script(policy+'\n'+app.slice(start,end)+'\nthis.state=()=>({flushingPending,feedLoading,feedRevision,refreshedAt})');
@@ -89,6 +89,38 @@ test('draws boot without any sky scripts and failed night assets can be retried 
   blocked=false;await loadNight();
   assert.equal(ctx.festivalActs,true);assert.equal(started,1);
   assert.equal(seen.filter(s=>s==='./sky.js').length,1);
+});
+test('a slow mobile download finishes once and moderation never blocks the first draw',async()=>{
+  const html=read('index.html'),boot=html.slice(html.indexOf('  (()=>{\n    const notice'),html.lastIndexOf('</script>'));
+  const reload={hidden:true},message={},notice={hidden:true,querySelector:s=>s==='button'?reload:message};
+  const timers=new Map(),requests=[];
+  let moderation,started=0,sprite,policyReady;
+  class Image{
+    constructor(){sprite=this}
+    getAttribute(){return ''}
+    set src(url){requests.push(url)}
+  }
+  const ctx=vm.createContext({Image,document:{
+    getElementById:()=>notice,querySelector:()=>({complete:true,naturalWidth:50,getAttribute:()=>'ready.webp'}),
+    documentElement:{classList:{add(){}},style:{setProperty(){}}},
+    createElement:()=>({remove(){}}),head:{append(el){
+      if(el.href)el.sheet=true;
+      else if(el.src.includes('moderation')){moderation=el;return}
+      else if(el.src.includes('app.js'))ctx.startLuckyGame=(_img,_art,_audio,_night,ready)=>{started++;policyReady=ready};
+      else if(el.src.includes('sound'))ctx.gameSound=true;
+      else ctx.toyEngine=true;
+      el.onload();
+    }}
+  },setTimeout(fn,ms){timers.set(fn,ms);return fn},clearTimeout:fn=>timers.delete(fn)});
+  ctx.window=ctx;
+  vm.runInContext(boot,ctx);
+  for(const [fn,ms] of [...timers])if(ms<=16000){fn();await tick()}
+  assert.equal(started,0);assert.equal(reload.hidden,false);
+  assert.deepEqual(requests,['./assets/cats.webp']);
+  sprite.naturalWidth=50;sprite.onload();await tick();
+  assert.equal(started,1);assert.equal(notice.hidden,true);
+  ctx.blessingPolicy={};moderation.onload();
+  assert.equal(await policyReady,ctx.blessingPolicy);assert.equal(started,1);
 });
 test('a late confirmation can offer the current wish without printing a different queued one',async()=>{
   const x=harness([ok,ok],['排在前面的祝福','最新祝福']);
